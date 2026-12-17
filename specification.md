@@ -1,0 +1,518 @@
+# StratumCAD specification v2
+
+18 December 2026
+
+## Purpose and scope
+
+StratumCAD is a Swift library for drawing and editing 2D geometry. It provides the data model, the drawing and modify tools, the constraint solver, and file import and export. It edits like Fusion 360 sketches and takes commands like AutoCAD. The app that uses it owns the canvas, toolbars and panels.
+
+| In version 1 | Not in version 1 |
+| --- | --- |
+| Drawing and modify tools for 2D shapes | 3D solids and feature modeling |
+| Own data model, saved as JSON | Drafting sheets, plotting, annotation styles |
+| Geometric and dimensional constraints, named parameters | Full AutoCAD behavior parity |
+| AutoCAD-style command line, aliases and coordinate input | Toolpaths, post-processing and machine control |
+| DXF import and export | DWG import and export (planned; the data model is prepared for it) |
+| Profile extraction for CAM; text and dimension annotation, after the modify tools | Hatch, plotting and paper-space layouts |
+
+Assumptions to confirm:
+
+- The machine works from 2D or 2.5D geometry, and cut depth is set in CAM.
+- Internal units are millimetres, with inch input and display.
+
+## Architecture
+
+StratumCAD is one Swift package. The model, commands and file formats have no UI framework dependency and use only Swift and Foundation, so they can also build for Linux. The constraint solver sits behind a protocol in its own target, because the candidate solvers (see Build or buy) may need C++.
+
+```mermaid
+flowchart TD
+    APP["App<br/>canvas, command line, toolbars, parameter table"]
+    subgraph PKG["StratumCAD Swift package"]
+        ED["Editing<br/>commands, picking, snaps"]
+        DOC["Model<br/>document, tables, entities, parameters, undo"]
+        SOL["Solver<br/>constraints, dimensions"]
+        GEO["Geometry<br/>curves, intersections, offset"]
+        JS["JSON<br/>native file"]
+        DXF["DXF<br/>import, export"]
+        DWG["DWG<br/>future import, export"]
+    end
+    CAM["CAM or other consumer"]
+    APP -->|whole commands| ED
+    ED --> DOC
+    JS --> DOC
+    DXF --> DOC
+    DWG -.-> DOC
+    DOC --> SOL
+    SOL --> GEO
+    DOC -->|profile snapshot| CAM
+```
+
+Rules for the library:
+
+- **One owner for changes.** An actor owns the document. Geometry types are `Sendable` values.
+- **Snapshots for consumers.** Anything that reads the model (CAM, export) gets an immutable, numbered revision, so a later edit cannot change what it is working on.
+- **Changes are announced.** When the model changes, subscribers are told which entities and profiles changed.
+- **Cancellable work.** Solving, import and export can run off the main thread, at lower priority, and can be cancelled.
+- **Atomic commands.** A command either completes fully or leaves the document unchanged, including when the solver rejects a change halfway.
+
+## Single API
+
+The library has one entry point: a session that takes a complete AutoCAD-style command in one call and applies it as one undoable step. The library does not ask questions. The CAD app handles the step-by-step input (prompts, clicks, Enter, Escape) and sends the finished command.
+
+```swift
+let session = CADSession(document: doc)   // actor
+
+await session.execute("LINE 0,0 @100,0")  // draws the whole line, one undo step
+await session.execute("U")                // reverts it
+```
+
+- **One call, one step.** `execute` parses the whole command and applies it as one transaction. It either succeeds completely or changes nothing, and one undo reverts all of it.
+- **Command text.** Tokens are separated by spaces. Points are `100,200`, `@50,30` or `@100<45`. Existing geometry is referenced by ID: `#12` for an object, `#12.end`, `#12.mid` or `#12.center` for one of its points. Options are letters (`C` closes). An expression with spaces goes in parentheses: `(pocket_w / 2)`. Example: `L 0,0 @100,0 @0,50 C`.
+- **Result.** `execute` returns the changes made, the new revision number and any messages. Bad input returns a message that points at the faulty token, and the document is unchanged.
+- **Undo and redo.** Every `execute` is one entry in the undo stack. `undo()` and `redo()` are available as functions and as the commands `U` and `REDO`.
+- **Command descriptions.** `session.spec(for: "LINE")` returns the ordered arguments with their prompt text and options. The app uses it to build its step-by-step input without copying command logic. When all arguments are known, the app sends one `execute`.
+- **Preview.** `preview("LINE 0,0 @100,0")` returns the shapes the command would make, without changing the document. While the user moves the mouse, the app calls it with the cursor point as the last argument.
+- **Reading.** The app draws from an immutable snapshot of the document. Queries return IDs and references the app can put into command text: `pick(at:)`, `select(window:)` and `snap(at:)`. For drawing, `snapshot.renderBatch(...)` gives vertices and index ranges per entity for a GPU canvas (see step 4.4).
+- **No other way to write.** There is no public function that edits the document directly.
+- **Transcripts.** A list of complete commands fully describes a session. Replaying it on an empty document must give the same document every time, which is how most tests are written.
+
+What the app handles: prompts, Enter and Space to repeat the last command, Escape, autocomplete, command history, clickable options, dynamic input near the cursor, and rubber-banding with `preview`.
+
+## Data model
+
+The model is our own. It is not DXF and not DWG, but it is shaped so that both can be mapped onto it without loss of anything the library supports, and so that DWG-style features can be added later without changing the file format.
+
+### Decisions
+
+| Question | Decision | Reason |
+| --- | --- | --- |
+| Is the internal model DXF? | No, our own model | DXF stores finished shapes, not connections or constraints. It cannot hold our constraints in a form other programs read |
+| Native file format | JSON | Readable, diffable, easy to version and to test |
+| Number type | `Double`, in `simd` types (`SIMD2<Double>`) | Precision for machining, fast vector math |
+| Shared points | Connected curves reference the same point ID | Dragging a corner moves both curves, and the solver sees one set of unknowns |
+| Polylines | Stored as separate lines and arcs sharing points, plus a path record that remembers the grouping | Each segment can be constrained, and DXF or DWG export can write the polyline back |
+| DWG compatibility | Follow the DWG database layout: tables, a model space, block definitions, handles | DWG import and export later becomes a mapping job, not a redesign |
+| Unsupported DXF content | Kept as raw records, never silently dropped | Round trips do not lose data, and the import report lists what is not understood |
+
+### Structure of a document
+
+```text
+Document
+├─ header         schema version, units, tolerances, app and library version
+├─ tables         layers, linetypes, text styles, dimension styles, blocks
+├─ parameters     named values with units and expressions
+├─ modelSpace     points, entities, paths, constraints
+└─ extensions     named dictionaries for app data (like DWG named objects)
+```
+
+Version 1 has one model space. The structure leaves room for layouts (paper space) later.
+
+### Core types
+
+```swift
+import simd
+
+public enum CAD {
+    public typealias ID = UInt64     // handle: unique per document, never reused
+
+    public struct Point {
+        public var position: SIMD2<Double>
+    }
+
+    public enum Curve {
+        case point(ID)
+        case line(start: ID, end: ID)
+        case circle(center: ID, radius: Double)
+        case arc(center: ID, start: ID, end: ID, ccw: Bool)
+        // modeled now, drawn later: ellipse, spline, text, hatch, dimension, insert
+        case raw(RawRecord)          // anything not understood, kept for round trip
+    }
+
+    public struct Entity {
+        public var curve: Curve
+        public var layer: ID
+        public var color: Color      // by layer, by block, index or true color
+        public var linetype: ID?
+        public var lineweight: Double?
+        public var isVisible = true
+        public var isConstruction = false
+        public var xdata: [String: JSONValue] = [:]   // per-app extra data, like DWG xdata
+    }
+
+    public struct Path {             // an AutoCAD-style polyline
+        public var segments: [ID]
+        public var isClosed: Bool
+    }
+}
+```
+
+Notes:
+
+- **IDs.** Every object has an ID that stays the same across edits, saves and loads. The document stores the next free ID. IDs are what constraints, paths, CAM profiles and undo refer to.
+- **Arcs.** An arc stores its center, start and end points, and direction. The radius is not stored; the solver keeps the start and end equally far from the center. DXF and DWG arcs (center, radius, start angle, end angle) are converted on import.
+- **Entity properties.** Layer, color, linetype, lineweight and visibility sit on every entity, as in DWG, even though version 1 tools only use some of them.
+- **Layers.** A layer has a name, color, linetype, lineweight and flags (hidden, frozen, locked). Layer `0` always exists.
+- **Blocks.** A block definition holds its own entities. An insert entity places one with position, rotation and scale. Blocks are modeled in the file format from the start; the first release only explodes them on DXF import.
+- **Construction geometry** is flagged on the entity and never exported to CAM.
+
+### Constraints and parameters
+
+Constraints are stored in the model, not in the entities, and refer to IDs.
+
+- **Geometric:** coincident, horizontal, vertical, parallel, perpendicular, tangent, concentric, equal, midpoint, symmetric, collinear, fixed.
+- **Dimensions:** distance, horizontal, vertical, angle, radius, diameter. Each is driving (controls geometry) or driven (reports it), and stores where its label sits.
+- **Parameters:** named values with units and expressions, such as `stock_w = 300 mm` and `pocket_w = stock_w - 2 * margin`. Cycles are rejected.
+
+Imported geometry starts with no constraints. Constraints and parameters are written to DXF only as optional extra data that other programs ignore, and are not exported to DWG in version 1.
+
+## Native file (JSON)
+
+Everything is saved to one JSON file. Plain geometry is saved as values, and references use IDs.
+
+```json
+{
+  "format": "StratumCAD",
+  "schemaVersion": 1,
+  "units": "mm",
+  "tolerances": { "join": 0.001, "curve": 0.01 },
+  "tables": {
+    "layers": [{ "id": 1, "name": "0", "color": 7, "frozen": false }]
+  },
+  "parameters": [{ "name": "stock_w", "expression": "300 mm" }],
+  "modelSpace": {
+    "nextID": 10,
+    "points": [{ "id": 2, "p": [0, 0] }, { "id": 3, "p": [100, 0] }],
+    "entities": [{ "id": 4, "type": "line", "start": 2, "end": 3, "layer": 1 }],
+    "constraints": [{ "id": 5, "type": "horizontal", "refs": [4] }]
+  }
+}
+```
+
+Rules:
+
+- **Versioned.** `schemaVersion` is checked on load. Older files are migrated; files from a newer version are refused with a clear message, not half-read.
+- **Deterministic.** Keys and arrays are written in a fixed order, so the same document always produces the same text and diffs stay small.
+- **Lossless numbers.** `Double` values round-trip exactly.
+- **Unknown data is kept.** Fields and records the loader does not know are preserved and written back.
+- **Round-trip test.** Save, load and save again must give identical files. This runs on every reference document.
+- **Embeddable.** The document can be nested inside another app's job file.
+- **Size.** Large documents can be written compressed; this is a storage option, not a different format.
+
+## Parametric solver
+
+The constraint solver is the largest technical risk and is tried early, in a track that runs in parallel with the first phases (see the solver track in the implementation steps).
+
+### Solver behavior
+
+- Reports remaining degrees of freedom and marks each entity as under-constrained or fully constrained.
+- Refuses a constraint or value that conflicts, names the conflicting set, and leaves the document unchanged.
+- Starts from the current geometry, so shapes do not flip to a mirrored solution after a small edit.
+- Solves only the connected group that changed.
+- Supports dragging under-constrained geometry with live solving.
+
+Version 1 has no 3D feature timeline. History is undo and redo, and design changes go through parameters and dimensions.
+
+### Build or buy
+
+| Option | License | What it means for this app |
+| --- | --- | --- |
+| [SolveSpace library](https://solvespace.com/library.pl) | GPLv3, commercial license on request | A closed-source app needs the commercial license |
+| [PlaneGCS](https://planegcs.readthedocs.io/en/stable/) (from FreeCAD) | LGPL 2.1 or later | C++ bridge and license obligations to review |
+| [Siemens D-Cubed 2D DCM](https://www.siemens.com/en-us/products/plm-components/d-cubed/2d-dcm/) | Commercial component | Mature and widely used; cost to be quoted |
+| Own solver in Swift | Ours | Full control; the largest effort and risk |
+
+Recommendation: hide the solver behind a Swift protocol and prototype PlaneGCS first. Have the license checked before shipping, and get a D-Cubed quote for comparison.
+
+## Drawing and editing tools
+
+Commands feel like AutoCAD but produce parametric geometry: what you type or snap becomes constraints and dimensions. Each command is sent whole, previews on request, and commits as one undoable step.
+
+```text
+REC 0,0 @120,80
+→ 4 lines sharing 4 points, horizontal and vertical constraints,
+  corner fixed at origin, driving dimensions 120 and 80
+```
+
+### From input to constraints
+
+| Input | Result |
+| --- | --- |
+| Snap to endpoint, midpoint, center or tangent | Matching constraint |
+| Typed length, radius or angle | Driving dimension |
+| Expression or parameter name, e.g. `pocket_w/2` | Driving dimension linked to the parameter |
+| Typed absolute coordinate | Placement only; the point is fixed only at the origin |
+| Free click | No constraint |
+| Near-horizontal or near-vertical line | Inferred constraint, shown in preview, can be turned off |
+
+### Input rules
+
+- Coordinates: `100,200` absolute, `@50,30` relative, `@100<45` polar, with no spaces inside. The decimal separator is always a point.
+- Command names and aliases are not case sensitive.
+- A snap is sent as a reference to existing geometry (`#12.end`), which is how a snap becomes a constraint (see the table above).
+- Toolbar, shortcut and command line all end as the same command text, so there is one implementation of each command.
+
+### Selection and snapping
+
+Selection, snapping and hit testing are part of the library, because they decide how the tools feel.
+
+- Window selection (left to right) takes what is fully inside; crossing selection (right to left) takes what it touches.
+- Snap priority: endpoint, midpoint, center, intersection, tangent, perpendicular, nearest.
+- Pick and snap distances are given in screen pixels by the app, and converted to model units by the library.
+
+### Version 1 commands
+
+| Group | Commands (alias) |
+| --- | --- |
+| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, POINT (PO) |
+| Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
+| Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION |
+| General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
+
+PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
+
+### What modify commands do to constraints
+
+| Command | Policy |
+| --- | --- |
+| MOVE, ROTATE | Keep constraints inside the selection; ask before removing ones that block the change |
+| COPY, MIRROR | Copy internal constraints; MIRROR can add symmetry |
+| SCALE | Scale literal dimension values; ask before replacing expressions |
+| TRIM, EXTEND | Keep constraints on surviving parts and constrain new endpoints to the boundary |
+| OFFSET | Create a linked offset with one editable distance |
+| FILLET, CHAMFER | Add tangent or endpoint constraints and a driving size |
+| ERASE | Remove constraints and dimensions that reference erased entities |
+
+## Files and interchange
+
+### DXF import
+
+- **Entities:** LINE, ARC, CIRCLE, LWPOLYLINE, POLYLINE, ELLIPSE, SPLINE and block inserts (exploded in version 1).
+- **Tables:** layers, linetypes and colors are mapped into the document tables.
+- **Conversions:** polyline bulge values become arcs, angles in degrees become radians, and arcs with a flipped extrusion direction (0,0,-1) are mirrored correctly.
+- **Cleanup:** join endpoints within tolerance so curves share points, and remove duplicates. Imported geometry starts unconstrained.
+- **Import report:** lists everything skipped, kept as raw records, or changed (joined gaps, removed duplicates, exploded blocks, unsupported entities such as TEXT or HATCH). Nothing is dropped silently, since a missing entity can mean a wrong part.
+- Units are confirmed on import.
+
+### DXF export
+
+- Geometry, layers, linetypes and colors. Polyline paths are written back as LWPOLYLINE.
+- Constraints and parameters are not exported as constraints. They may be written as extra data that other programs ignore.
+
+### DWG (planned)
+
+DWG is a closed format. Reading and writing it needs either a licensed toolkit (for example from the Open Design Alliance) or a converter, and each has license and cost conditions to evaluate when the work starts. The data model is prepared for it:
+
+- Layers, linetypes, text and dimension styles, and block definitions are tables, as in DWG.
+- Every object has a handle-like ID and a layer; entities carry color, lineweight and visibility.
+- Per-entity extra data and named dictionaries exist, so DWG objects the library does not understand can be kept as raw records.
+- DWG stores AutoCAD's own constraint objects. Mapping them to our constraints is not in version 1; geometry comes first.
+
+### Profile contract for CAM
+
+CAM receives clean, oriented profiles with exact lines and arcs, so it can output true arc moves.
+
+| Data | Rule |
+| --- | --- |
+| Closed loops | Outer counter-clockwise, holes clockwise, nesting stated |
+| Open paths | Ordered and directed, for engraving and on-line cuts |
+| Circles and points | Kept as such, with center and diameter, for drilling |
+| Ellipses and splines | Also supplied as arcs within a stated chord tolerance |
+| Identity | Stable profile and segment IDs, so toolpaths survive edits |
+| Exclusions | Construction and hidden geometry is never sent |
+| Problems | Gaps, self-intersections, duplicates and zero-length segments are reported with their location |
+
+Tool radius and kerf compensation belong to CAM. The CAD OFFSET command is for design geometry.
+
+### Tolerances
+
+All tolerances are named and set in one place, and stored in the document header. Proposed starting values are 0.001 mm for joining points and 0.01 mm for curve approximation, to be checked against machine accuracy.
+
+Text for engraving needs font outlines; where they come from is decided in the annotation phase.
+
+## Implementation steps
+
+The order is: foundations, the data model, changes and saving, the command line and single API, and then the first line. After one line works, each later phase adds a group of commands on top of the same machinery. Every step has a test that proves it before the next one starts.
+
+The solver track runs in parallel, because it is the largest risk. It starts once the constraint data types exist (step 1.6), and nothing before phase 9 depends on it.
+
+### Phase 0. Foundations
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 0.1 | Package skeleton with the targets Model, Geometry, Commands, JSON and an empty Solver protocol, under the `CAD` namespace | It builds and runs empty tests on macOS and Linux |
+| 0.2 | Named tolerances and `SIMD2<Double>` helpers: distance, equality within tolerance, angle normalization | Unit tests pass, including very large coordinates |
+| 0.3 | IDs: a 64-bit handle, an allocator that never reuses an ID, a saved next-ID counter | Allocation tests pass and the counter survives a copy of the document |
+
+### Phase 1. Data model (data only, no commands)
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 1.1 | Tables: layers (layer `0` always exists), colors, linetypes, lineweights | A document starts with layer `0` and rejects removing it |
+| 1.2 | Point table, the line curve, and the entity with its common properties (layer, color, linetype, lineweight, visibility, construction flag, extra data) | A line built in code references two shared points |
+| 1.3 | Circle, arc and point curves, with validity rules (positive radius, arc ends equally far from the center) | Invalid curves are rejected with a clear message |
+| 1.4 | Path records that group segments into a polyline, open or closed | A closed path of lines and arcs is stored and checked for connected ends |
+| 1.5 | Basic geometry on curves: bounds, length, point at parameter, nearest point | Tests pass for each curve type, including tangent and tiny cases |
+| 1.6 | Constraint and dimension data types, stored only (not solved), referring to IDs | A horizontal constraint and a distance dimension can be stored and read back |
+| 1.7 | Parameter data: name, unit, expression text (not evaluated yet) | Parameters can be stored; duplicate names are rejected |
+| 1.8 | The document container (header, tables, parameters, model space) with a validation pass | A document with a dangling reference is rejected, naming the object |
+
+### Phase 2. Changes, undo and saving
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 2.1 | The document actor, numbered revisions and immutable snapshots | A snapshot does not change after later edits |
+| 2.2 | Low-level operations (add, remove, set property), each producing a change set and its inverse | Applying an operation and its inverse restores the document exactly |
+| 2.3 | Transactions: several operations as one step, all or nothing, with undo and redo | A failing operation in the middle leaves the document unchanged |
+| 2.4 | JSON writer with fixed key and array order | The same document always produces identical text |
+| 2.5 | JSON reader with schema version check, kept unknown fields, and a clear refusal of newer files | Hand-edited and older test files load; a newer file is refused |
+| 2.6 | Round-trip tests on every reference document | Save, load, save gives identical files |
+
+### Phase 3. Command language and single API
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 3.1 | Command text parsing: tokens, points (`100,200`, `@50,30`, `@100<45`), numbers with a decimal point, inch input, option letters, references (`#12`, `#12.end`), expressions in parentheses | Table-driven parser tests pass; bad input reports the faulty token |
+| 3.2 | The session, with `execute` and its result type (changes, revision, messages) | An unknown command returns a message and leaves the document unchanged |
+| 3.3 | Command protocol and registry: names, aliases, case-insensitive lookup, and argument descriptions for `spec(for:)` | A test command is registered and run by name and by alias, and `spec` lists its arguments |
+| 3.4 | Each `execute` as one transaction, with undo and redo as functions and as the commands `U` and `REDO` | A command that fails halfway leaves nothing behind; undo reverts the whole command |
+| 3.5 | `preview`: the shapes a command would make, without changing the document | The preview equals the geometry the command then creates, and the document revision does not change |
+| 3.6 | Transcript replay harness: a list of complete commands, compared with a stored JSON file | A transcript on an empty document gives the expected JSON |
+
+### Phase 4. The first line
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 4.1 | LINE with absolute, relative and polar points; several points make several segments sharing points; `C` closes | `L 0,0 @100,0` gives one line and two points |
+| 4.2 | Undo, redo and preview for LINE | `U` reverts all segments of one command; `preview` returns them |
+| 4.3 | The whole path through the API: execute, undo, redo, save, load | The line survives a reload and the transcript test is added to the suite |
+| 4.4 | Render batch: `snapshot.renderBatch(visible:pixelSize:origin:)` returns `Float` vertices (relative to `origin`), indices, per-entity runs (ID, layer, color, linetype, lineweight, index range) and standalone points, ready for a Metal buffer | A document with a line gives the expected vertices and one run carrying the entity ID; `preview` returns the same type; a command's change set tells which runs to rebuild |
+
+The first milestone is reached at step 4.3. Step 4.4 lets the app draw the result on its canvas. All later phases only add commands and queries.
+
+### Phase 5. More shapes
+
+Each step adds the command, its preview, its undo behavior, its flattening into the render batch (arcs and circles become short segments, with the chord error kept under about a quarter of a pixel at the current zoom), and a transcript test that also saves and loads.
+
+| Step | Delivers |
+| --- | --- |
+| 5.1 | POINT and CIRCLE (center and radius, center and diameter, two points, three points) |
+| 5.2 | ARC (three points, start-center-end) |
+| 5.3 | RECTANG (two corners, typed width and height) |
+| 5.4 | POLYGON (center and radius, inscribed or circumscribed) |
+| 5.5 | PLINE (lines and arcs, close, path record) |
+| 5.6 | SLOT |
+
+Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
+
+### Phase 6. Selection, snapping and the first modify command
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 6.1 | Curve intersections: line-line, line-circle, circle-circle, arc cases | Tests pass for tangent, overlapping and near-miss cases |
+| 6.2 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
+| 6.3 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
+| 6.4 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
+| 6.5 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
+| 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
+
+### Phase 7. Modify commands
+
+Ordered from easiest to hardest. Each has a transcript test with undo.
+
+| Step | Commands |
+| --- | --- |
+| 7.1 | MOVE, COPY |
+| 7.2 | ROTATE, SCALE, MIRROR |
+| 7.3 | OFFSET |
+| 7.4 | TRIM, EXTEND |
+| 7.5 | FILLET, CHAMFER |
+
+### Phase 8. Layers and properties
+
+| Step | Delivers |
+| --- | --- |
+| 8.1 | LAYER: create, rename, set current, color, hide, freeze, lock; hidden and frozen layers are not drawn, locked layers cannot be edited |
+| 8.2 | Changing the layer, color, linetype and lineweight of a selection |
+| 8.3 | CONSTRUCTION: flag objects as construction geometry |
+
+### Phase 9. Constraints and parameters
+
+Needs the solver chosen in the solver track.
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 9.1 | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
+| 9.2 | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
+| 9.3 | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
+| 9.4 | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
+| 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
+| 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
+| 9.7 | Dragging with live solving | A drag update meets the time budget below |
+
+### Phase 10. Annotation
+
+| Step | Delivers |
+| --- | --- |
+| 10.1 | Text styles and a decision on where font outlines come from |
+| 10.2 | TEXT (single line), then MTEXT |
+| 10.3 | Dimension annotations (linear, aligned, radius, diameter, angle), linked to driving dimensions where they exist |
+
+### Phase 11. DXF
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 11.1 | DXF reader for the basic entities and tables, with unit confirmation | A simple DXF loads and matches the expected JSON |
+| 11.2 | Conversions: bulge to arcs, degrees to radians, flipped extrusion direction | Test files with mirrored arcs and bulged polylines import correctly |
+| 11.3 | Cleanup: join endpoints within tolerance, remove duplicates, explode blocks | Shared points appear where the file had touching ends |
+| 11.4 | Import report and raw records for anything not understood | Nothing is dropped without being listed |
+| 11.5 | DXF export, including polyline paths as LWPOLYLINE | Import, export, import again matches within tolerance |
+
+### Phase 12. Profile extraction
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 12.1 | Closed loops with orientation and nesting, open paths, circles and points | Profiles follow the contract in "Profile contract for CAM" |
+| 12.2 | Problem reports: gaps, self-intersections, duplicates, zero-length segments | Each problem is reported with its location |
+| 12.3 | Stable profile IDs and change notices | A consumer detects which profiles an edit changed |
+
+### Phase 13. DWG preparation
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| 13.1 | Block definitions and inserts in the model and JSON | A document with blocks round-trips |
+| 13.2 | Raw records and named dictionaries kept through save and load | Unknown records survive a round trip |
+| 13.3 | DWG route chosen: licensed toolkit or converter | Decision recorded with license and cost |
+
+### Solver track (parallel)
+
+| Step | Delivers | Done when |
+| --- | --- | --- |
+| S.1 | Solver protocol agreed against the constraint types from step 1.6 | The protocol compiles with a stub |
+| S.2 | Prototype of the first candidate (PlaneGCS) on the target platform | It builds and solves a small test |
+| S.3 | A constrained rectangle and a tangent slot solve and drag | Both work with live dragging |
+| S.4 | Solver chosen, license checked, D-Cubed quote compared | Decision recorded |
+
+## Testing
+
+- Unit tests for geometry at tangent, coincident and large-coordinate cases.
+- Transcript tests: a list of complete commands is replayed on an empty document and the saved JSON is compared with a stored file. Undo and redo are part of the transcript.
+- A library of reference documents that must solve to the same result on every build.
+- JSON round-trip test on every reference document, and migration tests for each older schema version.
+- DXF round trip: import, export, import again; geometry must match within tolerance.
+- Render batch tests: flattened arcs stay within the chord error at several zoom levels, and `Float` vertices stay accurate for large coordinates because the origin is subtracted first.
+- Proposed budget: a drag update under 16 ms for a drawing with 500 entities and constraints in connected groups of up to 100.
+
+## Open decisions
+
+- [x] Internal model: our own, saved as JSON, shaped to map onto DWG later.
+- [x] One API: a session that takes whole AutoCAD-style commands in one call; the app handles step-by-step input.
+- [ ] Which platforms does the library need to run on (macOS, iPadOS, Linux)?
+- [ ] Which solver: PlaneGCS, SolveSpace, D-Cubed or own?
+- [ ] Is the app closed source? This decides which solvers are usable.
+- [ ] Which DWG route: licensed toolkit or converter?
+- [ ] Where do font outlines for text come from?
+- [ ] Which machines: router, mill, laser, plasma or lathe? A lathe changes the plane and profile rules.
+- [ ] Does swiftdxf already cover the DXF entities above, or is a new DXF target needed?
+- [ ] What data does the existing CAM module accept today?
+- [ ] How large are typical drawings and imported DXF files?
+- [ ] How many developers, and is there a target date?
