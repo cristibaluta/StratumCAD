@@ -26,6 +26,11 @@ extension CAD {
 
         public init() {}
 
+        /// Builds a table from loaded parameters, applying the same rules as `add`.
+        public init(_ parameters: [Parameter]) throws {
+            for p in parameters { try add(p) }
+        }
+
         public func parameter(named name: String) -> Parameter? {
             let key = name.lowercased()
             return all.first { $0.name.lowercased() == key }

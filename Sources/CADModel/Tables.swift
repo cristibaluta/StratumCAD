@@ -57,6 +57,13 @@ extension CAD {
         public internal(set) var layers: [ID: Layer]
         public internal(set) var linetypes: [ID: Linetype]
 
+        /// Assembles tables from loaded records (used by file readers); `Document.validate()` checks them.
+        public init(layerZeroID: ID, layers: [ID: Layer], linetypes: [ID: Linetype]) {
+            self.layerZeroID = layerZeroID
+            self.layers = layers
+            self.linetypes = linetypes
+        }
+
         init(layerZeroID: ID) {
             self.layerZeroID = layerZeroID
             self.layers = [layerZeroID: Layer(name: "0")]
@@ -101,6 +108,29 @@ extension CAD {
             if let w = layer.lineweight, !(w.isFinite && w >= 0) {
                 throw ModelError(.invalidValue, "lineweight \(w) must be zero or positive")
             }
+        }
+
+        /// Replaces a layer's properties. Names stay unique, and layer 0 keeps its name.
+        mutating func setLayer(id: ID, _ layer: Layer) throws {
+            guard layers[id] != nil else {
+                throw ModelError(.unknownLayer, "layer #\(id) does not exist", object: id)
+            }
+            try Self.checkName(layer.name)
+            if let other = layerID(named: layer.name), other != id {
+                throw ModelError(.duplicateName, "layer \"\(layer.name)\" already exists", object: id)
+            }
+            if id == layerZeroID && layer.name != "0" {
+                throw ModelError(.invalidName, "layer 0 cannot be renamed", object: id)
+            }
+            try checkLayerProperties(layer)
+            layers[id] = layer
+        }
+
+        mutating func removeLinetype(id: ID) throws {
+            guard linetypes[id] != nil else {
+                throw ModelError(.unknownLinetype, "linetype #\(id) does not exist", object: id)
+            }
+            linetypes[id] = nil
         }
 
         mutating func removeLayer(id: ID) throws {

@@ -8,13 +8,22 @@ extension CAD {
         public internal(set) var paths: [ID: Path] = [:]
         public internal(set) var constraints: [ID: Constraint] = [:]
         public init() {}
+
+        /// Assembles a model space from existing records (used by file readers). Nothing is validated here;
+        /// `Document.validate()` checks the result.
+        public init(points: [ID: Point], entities: [ID: Entity], paths: [ID: Path], constraints: [ID: Constraint]) {
+            self.points = points
+            self.entities = entities
+            self.paths = paths
+            self.constraints = constraints
+        }
     }
 
     /// header, tables, parameters, model space and extension dictionaries.
     ///
-    /// Phase 1 is data only: the `add...` functions below validate everything before changing anything,
-    /// so a failed call leaves the document unchanged. In phase 2 they move behind the document actor
-    /// and the public write access goes away (spec: "No other way to write").
+    /// A document is a value. It is changed only through `Operation`s applied inside a `Transaction`
+    /// owned by a `DocumentStore` (spec: "No other way to write"). The `add...` helpers below are internal
+    /// conveniences for building documents in tests; each validates before changing anything.
     public struct Document: Sendable, Equatable {
         public internal(set) var header: Header
         public internal(set) var tables: Tables
@@ -23,6 +32,8 @@ extension CAD {
         /// Named dictionaries for app data (like DWG named objects).
         public internal(set) var extensions: [String: [String: JSONValue]]
         public internal(set) var ids: IDAllocator
+        /// Data from a loaded file that this version does not understand, kept so it is written back.
+        public internal(set) var unknown: UnknownData
 
         public init(units: LengthUnit = .millimetre, tolerances: Tolerances = .standard) {
             var ids = IDAllocator()
@@ -33,6 +44,28 @@ extension CAD {
             self.modelSpace = ModelSpace()
             self.extensions = [:]
             self.ids = ids
+            self.unknown = UnknownData()
+        }
+
+        /// Assembles a document from loaded parts. Every ID in use is reserved, so the counter
+        /// can never hand out an ID that is already taken. Call `validate()` on the result.
+        public init(header: Header, tables: Tables, parameters: ParameterTable, modelSpace: ModelSpace,
+                    extensions: [String: [String: JSONValue]] = [:], nextID: ID,
+                    unknown: UnknownData = UnknownData()) {
+            var ids = IDAllocator(nextID: Swift.max(nextID, 1)) ?? IDAllocator()
+            tables.layers.keys.forEach { ids.reserve($0) }
+            tables.linetypes.keys.forEach { ids.reserve($0) }
+            modelSpace.points.keys.forEach { ids.reserve($0) }
+            modelSpace.entities.keys.forEach { ids.reserve($0) }
+            modelSpace.paths.keys.forEach { ids.reserve($0) }
+            modelSpace.constraints.keys.forEach { ids.reserve($0) }
+            self.header = header
+            self.tables = tables
+            self.parameters = parameters
+            self.modelSpace = modelSpace
+            self.extensions = extensions
+            self.ids = ids
+            self.unknown = unknown
         }
 
         public func position(of point: ID) -> SIMD2<Double>? { modelSpace.points[point]?.position }
@@ -40,7 +73,7 @@ extension CAD {
         // MARK: Tables
 
         @discardableResult
-        public mutating func addLayer(_ layer: Layer) throws -> ID {
+        mutating func addLayer(_ layer: Layer) throws -> ID {
             let id = ids.nextID
             try tables.addLayer(id: id, layer)
             _ = ids.allocate()
@@ -48,7 +81,7 @@ extension CAD {
         }
 
         @discardableResult
-        public mutating func addLinetype(_ linetype: Linetype) throws -> ID {
+        mutating func addLinetype(_ linetype: Linetype) throws -> ID {
             let id = ids.nextID
             try tables.addLinetype(id: id, linetype)
             _ = ids.allocate()
@@ -56,7 +89,7 @@ extension CAD {
         }
 
         /// Layer `0` and layers that entities still use cannot be removed.
-        public mutating func removeLayer(_ id: ID) throws {
+        mutating func removeLayer(_ id: ID) throws {
             guard id != tables.layerZeroID else {
                 throw ModelError(.cannotRemoveLayerZero, "layer 0 cannot be removed", object: id)
             }
@@ -68,21 +101,21 @@ extension CAD {
 
         // MARK: Parameters
 
-        public mutating func addParameter(_ p: Parameter) throws {
+        mutating func addParameter(_ p: Parameter) throws {
             try parameters.add(p)
         }
 
         // MARK: Model space
 
         @discardableResult
-        public mutating func addPoint(_ position: SIMD2<Double>) -> ID {
+        mutating func addPoint(_ position: SIMD2<Double>) -> ID {
             let id = ids.allocate()
             modelSpace.points[id] = Point(position)
             return id
         }
 
         @discardableResult
-        public mutating func addEntity(_ entity: Entity) throws -> ID {
+        mutating func addEntity(_ entity: Entity) throws -> ID {
             try checkEntity(entity, id: nil)
             let id = ids.allocate()
             modelSpace.entities[id] = entity
@@ -91,12 +124,12 @@ extension CAD {
 
         /// Adds a curve on layer `0` (or the given layer) with default properties.
         @discardableResult
-        public mutating func addEntity(_ curve: Curve, layer: ID? = nil) throws -> ID {
+        mutating func addEntity(_ curve: Curve, layer: ID? = nil) throws -> ID {
             try addEntity(Entity(curve: curve, layer: layer ?? tables.layerZeroID))
         }
 
         @discardableResult
-        public mutating func addPath(segments: [ID], isClosed: Bool) throws -> ID {
+        mutating func addPath(segments: [ID], isClosed: Bool) throws -> ID {
             let path = Path(segments: segments, isClosed: isClosed)
             try checkPath(path, id: nil)
             let id = ids.allocate()
@@ -105,7 +138,7 @@ extension CAD {
         }
 
         @discardableResult
-        public mutating func addConstraint(_ constraint: Constraint) throws -> ID {
+        mutating func addConstraint(_ constraint: Constraint) throws -> ID {
             try checkConstraint(constraint, id: nil)
             let id = ids.allocate()
             modelSpace.constraints[id] = constraint

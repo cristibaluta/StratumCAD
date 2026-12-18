@@ -337,7 +337,7 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 
 ### Phase 0. Foundations
 
-✅ marks a step that is implemented with its tests written. Tests have not yet been run on a Swift toolchain (run `swift test`).
+✅ marks a step that is implemented with its tests written. 🟡 marks a step that is implemented but whose tests have deliberately not been written yet. Nothing has been run on a Swift toolchain yet (run `swift test`).
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
@@ -362,12 +362,12 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 2.1 | The document actor, numbered revisions and immutable snapshots | A snapshot does not change after later edits |
-| 2.2 | Low-level operations (add, remove, set property), each producing a change set and its inverse | Applying an operation and its inverse restores the document exactly |
-| 2.3 | Transactions: several operations as one step, all or nothing, with undo and redo | A failing operation in the middle leaves the document unchanged |
-| 2.4 | JSON writer with fixed key and array order | The same document always produces identical text |
-| 2.5 | JSON reader with schema version check, kept unknown fields, and a clear refusal of newer files | Hand-edited and older test files load; a newer file is refused |
-| 2.6 | Round-trip tests on every reference document | Save, load, save gives identical files |
+| 2.1 🟡 | The document actor, numbered revisions and immutable snapshots | A snapshot does not change after later edits |
+| 2.2 🟡 | Low-level operations (add, remove, set property), each producing a change set and its inverse | Applying an operation and its inverse restores the document exactly |
+| 2.3 🟡 | Transactions: several operations as one step, all or nothing, with undo and redo | A failing operation in the middle leaves the document unchanged |
+| 2.4 🟡 | JSON writer with fixed key and array order | The same document always produces identical text |
+| 2.5 🟡 | JSON reader with schema version check, kept unknown fields, and a clear refusal of newer files | Hand-edited and older test files load; a newer file is refused |
+| 2.6 🟡 | Round-trip tests on every reference document | Save, load, save gives identical files |
 
 ### Phase 3. Command language and single API
 
