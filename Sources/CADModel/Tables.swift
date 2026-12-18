@@ -1,0 +1,122 @@
+import CADGeometry
+
+extension CAD {
+    /// Colour of an entity or layer: by layer, by block, an AutoCAD index (1...255) or true colour.
+    public enum Color: Sendable, Hashable, Codable {
+        case byLayer
+        case byBlock
+        case index(Int)
+        case trueColor(red: UInt8, green: UInt8, blue: UInt8)
+
+        func validate() throws {
+            if case let .index(i) = self, !(1...255).contains(i) {
+                throw ModelError(.invalidValue, "colour index \(i) is outside 1...255")
+            }
+        }
+    }
+
+    public struct Linetype: Sendable, Equatable {
+        public var name: String
+        /// Dash pattern in mm: positive = dash, negative = gap (DXF convention). Empty = continuous.
+        public var pattern: [Double]
+        public var details: String
+
+        public init(name: String, pattern: [Double] = [], details: String = "") {
+            self.name = name
+            self.pattern = pattern
+            self.details = details
+        }
+    }
+
+    public struct Layer: Sendable, Equatable {
+        public var name: String
+        public var color: Color
+        /// Linetype table ID; nil means continuous.
+        public var linetype: ID?
+        public var lineweight: Double?
+        public var isHidden: Bool
+        public var isFrozen: Bool
+        public var isLocked: Bool
+
+        public init(name: String, color: Color = .index(7), linetype: ID? = nil, lineweight: Double? = nil,
+                    isHidden: Bool = false, isFrozen: Bool = false, isLocked: Bool = false) {
+            self.name = name
+            self.color = color
+            self.linetype = linetype
+            self.lineweight = lineweight
+            self.isHidden = isHidden
+            self.isFrozen = isFrozen
+            self.isLocked = isLocked
+        }
+    }
+
+    /// Layers and linetypes (text styles, dimension styles and blocks follow in later phases).
+    /// Layer `0` always exists and cannot be removed.
+    public struct Tables: Sendable, Equatable {
+        public let layerZeroID: ID
+        public internal(set) var layers: [ID: Layer]
+        public internal(set) var linetypes: [ID: Linetype]
+
+        init(layerZeroID: ID) {
+            self.layerZeroID = layerZeroID
+            self.layers = [layerZeroID: Layer(name: "0")]
+            self.linetypes = [:]
+        }
+
+        public func layerID(named name: String) -> ID? {
+            let key = name.lowercased()
+            return layers.first { $0.value.name.lowercased() == key }?.key
+        }
+
+        public func linetypeID(named name: String) -> ID? {
+            let key = name.lowercased()
+            return linetypes.first { $0.value.name.lowercased() == key }?.key
+        }
+
+        mutating func addLinetype(id: ID, _ linetype: Linetype) throws {
+            try Self.checkName(linetype.name)
+            guard linetypeID(named: linetype.name) == nil else {
+                throw ModelError(.duplicateName, "linetype \"\(linetype.name)\" already exists")
+            }
+            guard linetype.pattern.allSatisfy({ $0.isFinite }) else {
+                throw ModelError(.invalidValue, "linetype \"\(linetype.name)\" has a non-finite pattern value")
+            }
+            linetypes[id] = linetype
+        }
+
+        mutating func addLayer(id: ID, _ layer: Layer) throws {
+            try Self.checkName(layer.name)
+            guard layerID(named: layer.name) == nil else {
+                throw ModelError(.duplicateName, "layer \"\(layer.name)\" already exists")
+            }
+            try checkLayerProperties(layer)
+            layers[id] = layer
+        }
+
+        func checkLayerProperties(_ layer: Layer) throws {
+            try layer.color.validate()
+            if let lt = layer.linetype, linetypes[lt] == nil {
+                throw ModelError(.unknownLinetype, "linetype #\(lt) does not exist")
+            }
+            if let w = layer.lineweight, !(w.isFinite && w >= 0) {
+                throw ModelError(.invalidValue, "lineweight \(w) must be zero or positive")
+            }
+        }
+
+        mutating func removeLayer(id: ID) throws {
+            guard id != layerZeroID else {
+                throw ModelError(.cannotRemoveLayerZero, "layer 0 cannot be removed", object: id)
+            }
+            guard layers[id] != nil else {
+                throw ModelError(.unknownLayer, "layer #\(id) does not exist", object: id)
+            }
+            layers[id] = nil
+        }
+
+        private static func checkName(_ name: String) throws {
+            if name.allSatisfy({ $0.isWhitespace }) {
+                throw ModelError(.invalidName, "name must not be empty")
+            }
+        }
+    }
+}

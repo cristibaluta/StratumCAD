@@ -6,7 +6,7 @@ Swift library for 2D geometry drawing and editing. See `specification.md`.
 
 | Module | Contents | Spec phase |
 | --- | --- | --- |
-| `CADGeometry` | `CAD` namespace, tolerances, `SIMD2<Double>` helpers, angles | 0, 1.5, 6.1 |
+| `CADGeometry` | `CAD` namespace, tolerances, `SIMD2<Double>` helpers, angles, `Primitive` (bounds, length, nearest point) | 0, 1.5, 6.1 |
 | `CADModel` | IDs, document, tables, entities, constraints, parameters | 0.3, 1, 2 |
 | `CADSolver` | `ConstraintSolver` protocol | S, 9 |
 | `CADJSON` | Native file reader and writer | 2.4 to 2.6 |
@@ -15,6 +15,6 @@ Swift library for 2D geometry drawing and editing. See `specification.md`.
 
 The library uses only Swift, Foundation and stdlib `SIMD2<Double>` (no `import simd`), so it builds on Linux.
 
-Progress: Phase 0 (foundations) is done.
+Progress: Phase 0 (foundations) and Phase 1 (data model) are implemented; see the ✅ marks in `specification.md`.
 
 Run tests with `swift test`.

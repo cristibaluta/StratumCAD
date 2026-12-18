@@ -337,24 +337,26 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 
 ### Phase 0. Foundations
 
+✅ marks a step that is implemented with its tests written. Tests have not yet been run on a Swift toolchain (run `swift test`).
+
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 0.1 | Package skeleton with the targets Model, Geometry, Commands, JSON and an empty Solver protocol, under the `CAD` namespace | It builds and runs empty tests on macOS and Linux |
-| 0.2 | Named tolerances and `SIMD2<Double>` helpers: distance, equality within tolerance, angle normalization | Unit tests pass, including very large coordinates |
-| 0.3 | IDs: a 64-bit handle, an allocator that never reuses an ID, a saved next-ID counter | Allocation tests pass and the counter survives a copy of the document |
+| 0.1 ✅ | Package skeleton with the targets Model, Geometry, Commands, JSON and an empty Solver protocol, under the `CAD` namespace | It builds and runs empty tests on macOS and Linux |
+| 0.2 ✅ | Named tolerances and `SIMD2<Double>` helpers: distance, equality within tolerance, angle normalization | Unit tests pass, including very large coordinates |
+| 0.3 ✅ | IDs: a 64-bit handle, an allocator that never reuses an ID, a saved next-ID counter | Allocation tests pass and the counter survives a copy of the document |
 
 ### Phase 1. Data model (data only, no commands)
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 1.1 | Tables: layers (layer `0` always exists), colors, linetypes, lineweights | A document starts with layer `0` and rejects removing it |
-| 1.2 | Point table, the line curve, and the entity with its common properties (layer, color, linetype, lineweight, visibility, construction flag, extra data) | A line built in code references two shared points |
-| 1.3 | Circle, arc and point curves, with validity rules (positive radius, arc ends equally far from the center) | Invalid curves are rejected with a clear message |
-| 1.4 | Path records that group segments into a polyline, open or closed | A closed path of lines and arcs is stored and checked for connected ends |
-| 1.5 | Basic geometry on curves: bounds, length, point at parameter, nearest point | Tests pass for each curve type, including tangent and tiny cases |
-| 1.6 | Constraint and dimension data types, stored only (not solved), referring to IDs | A horizontal constraint and a distance dimension can be stored and read back |
-| 1.7 | Parameter data: name, unit, expression text (not evaluated yet) | Parameters can be stored; duplicate names are rejected |
-| 1.8 | The document container (header, tables, parameters, model space) with a validation pass | A document with a dangling reference is rejected, naming the object |
+| 1.1 ✅ | Tables: layers (layer `0` always exists), colors, linetypes, lineweights | A document starts with layer `0` and rejects removing it |
+| 1.2 ✅ | Point table, the line curve, and the entity with its common properties (layer, color, linetype, lineweight, visibility, construction flag, extra data) | A line built in code references two shared points |
+| 1.3 ✅ | Circle, arc and point curves, with validity rules (positive radius, arc ends equally far from the center) | Invalid curves are rejected with a clear message |
+| 1.4 ✅ | Path records that group segments into a polyline, open or closed | A closed path of lines and arcs is stored and checked for connected ends |
+| 1.5 ✅ | Basic geometry on curves: bounds, length, point at parameter, nearest point | Tests pass for each curve type, including tangent and tiny cases |
+| 1.6 ✅ | Constraint and dimension data types, stored only (not solved), referring to IDs | A horizontal constraint and a distance dimension can be stored and read back |
+| 1.7 ✅ | Parameter data: name, unit, expression text (not evaluated yet) | Parameters can be stored; duplicate names are rejected |
+| 1.8 ✅ | The document container (header, tables, parameters, model space) with a validation pass | A document with a dangling reference is rejected, naming the object |
 
 ### Phase 2. Changes, undo and saving
 

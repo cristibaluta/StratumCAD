@@ -26,7 +26,7 @@ let package = Package(
         ),
 
         .testTarget(name: "CADGeometryTests", dependencies: ["CADGeometry"]),
-        .testTarget(name: "CADModelTests", dependencies: ["CADModel"]),
+        .testTarget(name: "CADModelTests", dependencies: ["CADModel", "CADGeometry"]),
         .testTarget(name: "StratumCADTests", dependencies: ["StratumCAD"])
     ]
 )
