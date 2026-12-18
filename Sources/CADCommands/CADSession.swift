@@ -1,4 +1,5 @@
 import CADModel
+import CADJSON
 
 /// A message for the app: an error pointing at a token, or information from a command.
 public struct CommandMessage: Sendable, Equatable {
@@ -40,6 +41,9 @@ public struct PreviewResult: Sendable {
     public var succeeded: Bool
     /// Entities the command would add or change, as geometry.
     public var shapes: [PreviewShape]
+    /// The same shapes as vertices, indices and runs, ready for the canvas. It is the type
+    /// `snapshot.renderBatch` returns, so the app draws a preview and the document the same way.
+    public var batch: CAD.RenderBatch
     public var removedEntities: Set<CAD.ID>
     public var changes: CAD.ChangeSet
     public var messages: [CommandMessage]
@@ -150,12 +154,29 @@ public actor CADSession {
         try await store.load(document)
     }
 
+    // MARK: saving and loading
+
+    /// The document as the native JSON file text (step 4.3). The same document always gives the same text.
+    public func save() async throws -> String {
+        let document = await store.snapshot().document
+        return try CAD.JSON.encode(document)
+    }
+
+    /// Opens a native JSON file: replaces the document and clears undo and redo.
+    /// A file that cannot be read, or that is invalid, leaves the current document unchanged.
+    public func load(json: String) async throws {
+        let document = try CAD.JSON.decode(json)
+        try await store.load(document)
+    }
+
     // MARK: preview
 
     /// The shapes the command would make, without changing the document: no revision, no undo step.
     /// While the user moves the mouse, the app calls it with the cursor point as the last argument.
     /// The geometry and IDs are the same as `execute` would then produce.
-    public func preview(_ input: String) async -> PreviewResult {
+    /// `pixelSize` (model units per pixel) and `origin` are passed on to the render batch in the result.
+    public func preview(_ input: String, pixelSize: Double = 1,
+                        origin: SIMD2<Double> = .zero) async -> PreviewResult {
         let units = await store.snapshot().document.header.units
         do {
             let prepared = try prepare(input, units: units)
@@ -175,11 +196,16 @@ public actor CADSession {
                 shapes.append(PreviewShape(entity: id, layer: e.layer, isConstruction: e.isConstruction,
                                            primitive: primitive))
             }
-            return PreviewResult(succeeded: true, shapes: shapes, removedEntities: dry.changes.removedEntityIDs,
+            let batch = CAD.RenderBatch(document: document, pixelSize: pixelSize, origin: origin,
+                                        entities: dry.changes.changedEntityIDs)
+            return PreviewResult(succeeded: true, shapes: shapes, batch: batch,
+                                 removedEntities: dry.changes.removedEntityIDs,
                                  changes: dry.changes,
                                  messages: dry.value.messages.map { CommandMessage(.info, $0) })
         } catch {
-            return PreviewResult(succeeded: false, shapes: [], removedEntities: [], changes: CAD.ChangeSet(),
+            return PreviewResult(succeeded: false, shapes: [],
+                                 batch: CAD.RenderBatch(origin: origin, pixelSize: pixelSize),
+                                 removedEntities: [], changes: CAD.ChangeSet(),
                                  messages: [Self.message(for: error)])
         }
     }

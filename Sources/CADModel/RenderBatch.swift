@@ -1,0 +1,145 @@
+import CADGeometry
+
+extension CAD {
+    /// Everything a GPU canvas needs to draw a document, as flat arrays that can go straight into
+    /// Metal buffers (step 4.4).
+    ///
+    /// - Vertices are `Float` and relative to `origin`: the origin is subtracted in `Double` first, so
+    ///   drawings far from (0, 0) stay accurate. The app adds `origin` back in its view transform.
+    /// - Indices form a line list: every two indices are one segment.
+    /// - Each `Run` is one entity's range of indices, with the properties the app needs to style it.
+    ///   Colour, linetype and lineweight are already resolved from the layer ("by layer").
+    /// - Standalone points (POINT objects) are not lines, so they are listed separately.
+    ///
+    /// Only points and lines are drawn so far. Arcs and circles are flattened into short segments in
+    /// phase 5; until then their IDs are listed in `undrawn`, so nothing disappears silently.
+    public struct RenderBatch: Sendable, Equatable {
+        public struct Run: Sendable, Equatable {
+            public var entity: ID
+            public var layer: ID
+            public var color: Color
+            public var linetype: ID?
+            public var lineweight: Double?
+            /// Construction geometry is drawn by the app in its own style and never sent to CAM.
+            public var isConstruction: Bool
+            /// Range inside `RenderBatch.indices`.
+            public var indexRange: Range<Int>
+        }
+
+        public struct PointMarker: Sendable, Equatable {
+            public var entity: ID
+            public var layer: ID
+            public var color: Color
+            public var position: SIMD2<Float>
+        }
+
+        /// Model coordinates that vertex (0, 0) stands for.
+        public var origin: SIMD2<Double>
+        /// Model units per screen pixel this batch was made for. Used from phase 5 on to keep the
+        /// chord error of flattened arcs under about a quarter of a pixel.
+        public var pixelSize: Double
+        public var vertices: [SIMD2<Float>]
+        public var indices: [UInt32]
+        /// One run per drawn entity, in ascending entity ID order.
+        public var runs: [Run]
+        public var points: [PointMarker]
+        /// Visible entities that this version cannot draw yet.
+        public var undrawn: [ID]
+
+        public var isEmpty: Bool { runs.isEmpty && points.isEmpty }
+
+        public init(origin: SIMD2<Double> = .zero, pixelSize: Double = 1) {
+            self.origin = origin
+            self.pixelSize = pixelSize
+            self.vertices = []
+            self.indices = []
+            self.runs = []
+            self.points = []
+            self.undrawn = []
+        }
+
+        /// Builds the batch for `document`.
+        ///
+        /// - Parameters:
+        ///   - visible: the part of the model space on screen, in model coordinates. Entities fully
+        ///     outside it are left out. Nil draws everything.
+        ///   - pixelSize: model units per screen pixel.
+        ///   - origin: the model point that vertex (0, 0) stands for.
+        ///   - entities: only these entities. Used to rebuild just the runs a change set touched
+        ///     (see `ChangeSet.entitiesToRebuild(in:)`). Nil draws every entity.
+        ///
+        /// Hidden entities and entities on hidden or frozen layers are not drawn.
+        public init(document: Document, visible: Bounds? = nil, pixelSize: Double = 1,
+                    origin: SIMD2<Double> = .zero, entities: Set<ID>? = nil) {
+            self.init(origin: origin, pixelSize: pixelSize)
+
+            func local(_ p: SIMD2<Double>) -> SIMD2<Float> {
+                let d = p - origin
+                return SIMD2<Float>(Float(d.x), Float(d.y))
+            }
+
+            let space = document.modelSpace
+            let ids = (entities.map { Array($0) } ?? Array(space.entities.keys)).sorted()
+            for id in ids {
+                guard let entity = space.entities[id],
+                      let layer = document.tables.layers[entity.layer] else { continue }
+                guard entity.isVisible, !layer.isHidden, !layer.isFrozen else { continue }
+                guard let shape = entity.curve.primitive(position: { document.position(of: $0) }) else {
+                    undrawn.append(id)
+                    continue
+                }
+                if let visible {
+                    let b = shape.bounds
+                    if b.max.x < visible.min.x || b.min.x > visible.max.x
+                        || b.max.y < visible.min.y || b.min.y > visible.max.y { continue }
+                }
+
+                let color = entity.color == .byLayer ? layer.color : entity.color
+                switch shape {
+                case let .point(p):
+                    points.append(PointMarker(entity: id, layer: entity.layer, color: color, position: local(p)))
+                case let .line(start, end):
+                    let first = UInt32(vertices.count)
+                    vertices.append(local(start))
+                    vertices.append(local(end))
+                    let from = indices.count
+                    indices.append(first)
+                    indices.append(first + 1)
+                    runs.append(Run(entity: id, layer: entity.layer, color: color,
+                                    linetype: entity.linetype ?? layer.linetype,
+                                    lineweight: entity.lineweight ?? layer.lineweight,
+                                    isConstruction: entity.isConstruction,
+                                    indexRange: from..<indices.count))
+                case .circle, .arc:
+                    undrawn.append(id)      // flattened in phase 5
+                }
+            }
+        }
+    }
+}
+
+extension CAD.Snapshot {
+    /// Vertices, indices and per-entity runs for a GPU canvas. See `CAD.RenderBatch`.
+    public func renderBatch(visible: CAD.Bounds? = nil, pixelSize: Double = 1,
+                            origin: SIMD2<Double> = .zero, entities: Set<CAD.ID>? = nil) -> CAD.RenderBatch {
+        CAD.RenderBatch(document: document, visible: visible, pixelSize: pixelSize, origin: origin,
+                        entities: entities)
+    }
+}
+
+extension CAD.ChangeSet {
+    /// Entities whose runs must be rebuilt after this change: the ones added or modified, and the
+    /// ones on a layer that changed (its colour or visibility may have changed). A full reload
+    /// rebuilds everything. Pass the result as `entities:` to `renderBatch`. Entities in
+    /// `removedEntityIDs` must be dropped from the app's buffers.
+    public func entitiesToRebuild(in document: CAD.Document) -> Set<CAD.ID> {
+        if isFullReload { return Set(document.modelSpace.entities.keys) }
+        var out = changedEntityIDs
+        var layers = Set<CAD.ID>()
+        for r in added.union(modified) { if case let .layer(id) = r { layers.insert(id) } }
+        if !layers.isEmpty {
+            for (id, e) in document.modelSpace.entities where layers.contains(e.layer) { out.insert(id) }
+        }
+        return out.filter { document.modelSpace.entities[$0] != nil }
+    }
+}

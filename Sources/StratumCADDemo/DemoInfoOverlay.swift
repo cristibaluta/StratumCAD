@@ -1,9 +1,9 @@
 //
 //  DemoInfoOverlay.swift
-//  StratumCAM
+//  StratumCAD
 //
-//  Top-left panel on the canvas listing the operation, tool and machine settings of the
-//  demo currently shown.
+//  Top-left panel on the canvas describing the demo currently shown and the state of the
+//  document.
 //
 
 import SwiftUI

@@ -1,6 +1,6 @@
 //
 //  RenderVertex.swift
-//  StratumCAM
+//  StratumCAD
 //
 //  Created by Cristian Baluta on 11.09.2026.
 //
@@ -15,7 +15,9 @@ struct RenderVertex {
     var dist: Float // Distance along path
 }
 
-struct RenderBatch {
+/// One Metal buffer and how to draw it. (The library's own `CAD.RenderBatch` is the CPU-side list the
+/// demo converts into these.)
+struct GPUBatch {
     var vertexBuffer: MTLBuffer
     var vertexCount: Int
     var primitiveType: MTLPrimitiveType
@@ -29,7 +31,7 @@ class MetalRenderer: NSObject, MTKViewDelegate {
     var pipelineState: MTLRenderPipelineState!
     
     var camera = Camera()
-    var renderBatches: [RenderBatch] = []
+    var renderBatches: [GPUBatch] = []
 
     init?(metalView: MTKView) {
         super.init()
@@ -83,7 +85,7 @@ class MetalRenderer: NSObject, MTKViewDelegate {
         pipelineState = try? device.makeRenderPipelineState(descriptor: pipelineDescriptor)
     }
 
-    func updateGeometry(batches: [RenderBatch]) {
+    func updateGeometry(batches: [GPUBatch]) {
         self.renderBatches = batches
     }
 
@@ -96,6 +98,9 @@ class MetalRenderer: NSObject, MTKViewDelegate {
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
 
+        if view.drawableSize.height > 0 {
+            camera.aspectRatio = Float(view.drawableSize.width / view.drawableSize.height)
+        }
         renderEncoder.setRenderPipelineState(pipelineState)
 
         for batch in renderBatches {

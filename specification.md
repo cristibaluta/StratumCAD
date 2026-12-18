@@ -384,12 +384,12 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 4.1 | LINE with absolute, relative and polar points; several points make several segments sharing points; `C` closes | `L 0,0 @100,0` gives one line and two points |
-| 4.2 | Undo, redo and preview for LINE | `U` reverts all segments of one command; `preview` returns them |
-| 4.3 | The whole path through the API: execute, undo, redo, save, load | The line survives a reload and the transcript test is added to the suite |
-| 4.4 | Render batch: `snapshot.renderBatch(visible:pixelSize:origin:)` returns `Float` vertices (relative to `origin`), indices, per-entity runs (ID, layer, color, linetype, lineweight, index range) and standalone points, ready for a Metal buffer | A document with a line gives the expected vertices and one run carrying the entity ID; `preview` returns the same type; a command's change set tells which runs to rebuild |
+| 4.1 🟡 | LINE with absolute, relative and polar points; several points make several segments sharing points; `C` closes | `L 0,0 @100,0` gives one line and two points |
+| 4.2 🟡 | Undo, redo and preview for LINE | `U` reverts all segments of one command; `preview` returns them |
+| 4.3 🟡 | The whole path through the API: execute, undo, redo, save, load | The line survives a reload and the transcript test is added to the suite |
+| 4.4 🟡 | Render batch: `snapshot.renderBatch(visible:pixelSize:origin:entities:)` returns `Float` vertices (relative to `origin`), indices, per-entity runs (ID, layer, color, linetype, lineweight, index range) and standalone points, ready for a Metal buffer | A document with a line gives the expected vertices and one run carrying the entity ID; `preview` returns the same type; a command's change set tells which runs to rebuild |
 
-The first milestone is reached at step 4.3. Step 4.4 lets the app draw the result on its canvas. All later phases only add commands and queries.
+Steps 4.1 to 4.4 are implemented, with their tests deliberately not written yet (🟡). In 4.4 only points and lines are drawn; arcs and circles are listed in `RenderBatch.undrawn` until they are flattened in phase 5. The first milestone is reached at step 4.3. Step 4.4 lets the app draw the result on its canvas. All later phases only add commands and queries.
 
 ### Phase 5. More shapes
 

@@ -1,23 +1,59 @@
 //
 //  MetalCanvasView.swift
-//  StratumCAM
+//  StratumCAD
 //
-//  Created by Cristian Baluta on 11.09.2026.
+//  The Metal canvas. Drag pans, Shift + drag orbits, the scroll wheel zooms towards the cursor.
+//  Hover, click and right-click are reported in model coordinates (mm), so the app can turn them
+//  into commands.
 //
 
 import SwiftUI
 import MetalKit
 
-// Custom MTKView subclass to capture scroll wheel events directly
+// Custom MTKView subclass to capture scroll wheel, hover and right-click events directly
 class InteractiveMTKView: MTKView {
     var onScroll: ((NSEvent) -> Void)?
+    var onMouseMoved: ((CGPoint) -> Void)?
+    var onMouseExited: (() -> Void)?
+    var onRightClick: (() -> Void)?
+
+    private var hoverArea: NSTrackingArea?
+
     override func scrollWheel(with event: NSEvent) {
         onScroll?(event)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero,
+                                  options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onMouseMoved?(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onMouseExited?()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onRightClick?()
     }
 }
 
 struct MetalCanvasView: NSViewRepresentable {
-    @Binding var batches: [RenderBatch]
+    let batches: [GPUBatch]
+    /// Changing this value puts the camera back to the top view.
+    var resetViewToken: Int = 0
+    /// The mouse moved over the canvas (model coordinates), or left it (nil).
+    var onHover: (SIMD2<Double>?) -> Void = { _ in }
+    var onClick: (SIMD2<Double>) -> Void = { _ in }
+    var onRightClick: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -28,62 +64,95 @@ struct MetalCanvasView: NSViewRepresentable {
         guard let renderer = MetalRenderer(metalView: mtkView) else { return mtkView }
 
         context.coordinator.renderer = renderer
+        context.coordinator.view = mtkView
         mtkView.delegate = renderer
 
         // Handle Scroll Wheel / Pinch for Zooming
         mtkView.onScroll = { [weak coordinator = context.coordinator] event in
             coordinator?.handleScroll(event)
         }
+        mtkView.onMouseMoved = { [weak coordinator = context.coordinator] location in
+            coordinator?.handleHover(location)
+        }
+        mtkView.onMouseExited = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onHover(nil)
+        }
+        mtkView.onRightClick = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onRightClick()
+        }
 
-        // Setup Gesture Recognizers for Orbit and Pan
+        // Setup Gesture Recognizers for Pan / Orbit and Click
         let panGesture = NSPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         mtkView.addGestureRecognizer(panGesture)
+        let clickGesture = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleClick(_:)))
+        mtkView.addGestureRecognizer(clickGesture)
 
         return mtkView
     }
 
     func updateNSView(_ nsView: MTKView, context: Context) {
-        context.coordinator.renderer?.updateGeometry(batches: batches)
+        let coordinator = context.coordinator
+        coordinator.parent = self          // the callbacks must be the latest ones
+        coordinator.renderer?.updateGeometry(batches: batches)
+        if coordinator.lastResetToken != resetViewToken {
+            coordinator.lastResetToken = resetViewToken
+            coordinator.renderer?.camera.reset()
+        }
     }
 
     class Coordinator: NSObject {
         var parent: MetalCanvasView
         var renderer: MetalRenderer?
-        private var lastMousePosition: CGPoint = .zero
+        weak var view: MTKView?
+        var lastResetToken = 0
 
         init(_ parent: MetalCanvasView) {
             self.parent = parent
+            self.lastResetToken = parent.resetViewToken
+        }
+
+        /// The model point under a position in the view (view coordinates, y up).
+        private func modelPoint(at location: CGPoint) -> SIMD2<Double>? {
+            guard let camera = renderer?.camera, let view, view.bounds.width > 0, view.bounds.height > 0 else {
+                return nil
+            }
+            camera.aspectRatio = Float(view.bounds.width / view.bounds.height)
+            let ndc = SIMD2<Float>(Float(location.x / view.bounds.width) * 2 - 1,
+                                   Float(location.y / view.bounds.height) * 2 - 1)
+            return camera.modelPoint(ndc: ndc)
+        }
+
+        func handleHover(_ location: CGPoint) {
+            parent.onHover(modelPoint(at: location))
         }
 
         @objc func handlePan(_ gesture: NSPanGestureRecognizer) {
-            guard let camera = renderer?.camera else { return }
-            let translation = gesture.translation(in: gesture.view)
-            
+            guard let camera = renderer?.camera, let view = gesture.view else { return }
+            let translation = gesture.translation(in: view)
+
             if NSEvent.modifierFlags.contains(.shift) {
-                // Orbit Camera (Drag)
+                // Shift + Drag: orbit the camera
                 let sensitivity: Float = 0.005
                 camera.rotation.y -= Float(translation.x) * sensitivity
-                camera.rotation.x = max(-.pi/2 + 0.0, min(.pi/2 - 0.0, camera.rotation.x + Float(translation.y) * sensitivity))
-
-                // --- PRINT ROTATION VALUES ---
-//                let pitchDeg = camera.rotation.x * 180 / .pi
-//                let yawDeg = camera.rotation.y * 180 / .pi
-//                print(String(format: "🎥 Pitch (X): %.2f rad (%.1f°) | Yaw (Y): %.2f rad (%.1f°)", camera.rotation.x, pitchDeg, camera.rotation.y, yawDeg))
+                camera.rotation.x = max(-.pi/2, min(.pi/2, camera.rotation.x + Float(translation.y) * sensitivity))
             } else {
-                // Pan Camera (Shift + Drag)
-                let scale: Float = 0.05
+                // Drag: pan. The drawing follows the cursor at any zoom level.
+                let scale = camera.unitsPerPoint(viewHeight: Float(view.bounds.height))
                 camera.target.x -= Float(translation.x) * scale
                 camera.target.y -= Float(translation.y) * scale
             }
-            gesture.setTranslation(.zero, in: gesture.view)
+            gesture.setTranslation(.zero, in: view)
         }
 
         @objc func handleClick(_ gesture: NSClickGestureRecognizer) {
-            // Optional: Handle selection / Raycasting targeting
+            guard let point = modelPoint(at: gesture.location(in: gesture.view)) else { return }
+            parent.onClick(point)
         }
 
         func handleScroll(_ event: NSEvent) {
-            guard let camera = renderer?.camera else { return }
+            guard let camera = renderer?.camera, let view else { return }
+            let location = view.convert(event.locationInWindow, from: nil)
+            let before = modelPoint(at: location)
 
             // Adjust zoom sensitivity (scrolling deltaY)
             let zoomSensitivity: Float = 0.5
@@ -96,8 +165,14 @@ struct MetalCanvasView: NSViewRepresentable {
                 camera.distance -= delta * 2.0
             }
 
-            // Clamp distance to prevent clipping into target or zooming out into infinity
-            camera.distance = max(2.0, min(2000.0, camera.distance))
+            // Clamp distance to prevent zooming into the plane or out into infinity
+            camera.distance = max(Camera.minDistance, min(Camera.maxDistance, camera.distance))
+
+            // Zoom towards the cursor: keep the model point under it where it was
+            if let before, let after = modelPoint(at: location) {
+                camera.target.x += Float(before.x - after.x)
+                camera.target.y += Float(before.y - after.y)
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ public struct CommandRegistry: Sendable {
         // These cannot clash, so failing here is a programming error.
         try! r.register(UndoCommand())
         try! r.register(RedoCommand())
+        try! r.register(LineCommand())
         return r
     }
 }

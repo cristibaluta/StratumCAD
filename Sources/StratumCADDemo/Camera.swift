@@ -1,6 +1,6 @@
 //
 //  Uniforms.swift
-//  StratumCAM
+//  StratumCAD
 //
 //  Created by Cristian Baluta on 11.09.2026.
 //
@@ -21,14 +21,44 @@ class Camera {
     var fov: Float = 90.0 * (.pi / 180.0)
     var aspectRatio: Float = 1.0
     var nearZ: Float = 0.1
-    var farZ: Float = 2000.0
+    var farZ: Float = 20000.0
 
     // Default 3D View Angle
     // Pitch (X-axis): -0.6 radians (~-35° looking down)
     // Yaw (Y-axis): 0.8 radians (~45° angled horizontally)
     var rotation: SIMD2<Float> = [0.0, 0.0]
 
-    var distance: Float = 20.0
+    var distance: Float = 80.0
+
+    static let minDistance: Float = 0.5
+    static let maxDistance: Float = 5000.0
+
+    /// Back to the top view of the model space, centred on the origin.
+    func reset() {
+        rotation = [0, 0]
+        target = [0, 0, 0]
+        distance = 80.0
+    }
+
+    /// Model units per screen point on the target plane, for a view `viewHeight` points tall.
+    func unitsPerPoint(viewHeight: Float) -> Float {
+        2 * distance * tan(fov * 0.5) / max(viewHeight, 1)
+    }
+
+    /// The point of the model plane (z = 0) under a normalized screen position, with x and y in
+    /// -1...1 and y up. Nil when the view is edge-on to the plane.
+    func modelPoint(ndc: SIMD2<Float>) -> SIMD2<Double>? {
+        let inverse = simd_inverse(updateMatrix())
+        let near = inverse * SIMD4<Float>(ndc.x, ndc.y, 0, 1)
+        let far = inverse * SIMD4<Float>(ndc.x, ndc.y, 1, 1)
+        let a = SIMD3<Float>(near.x, near.y, near.z) / near.w
+        let b = SIMD3<Float>(far.x, far.y, far.z) / far.w
+        let dz = b.z - a.z
+        guard abs(dz) > 1e-6 else { return nil }
+        let t = -a.z / dz
+        let p = a + (b - a) * t
+        return SIMD2<Double>(Double(p.x), Double(p.y))
+    }
 
     func updateMatrix() -> matrix_float4x4 {
         let pitch = simd_quaternion(rotation.x, SIMD3<Float>(1, 0, 0))

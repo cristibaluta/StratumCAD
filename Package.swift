@@ -5,7 +5,7 @@ import PackageDescription
 // None of these targets import a UI framework, so they build on macOS, iOS and Linux.
 // Module names carry a `CAD` prefix to avoid clashing with generic names like `Model` or `JSON`;
 // they all contribute to the single `CAD` namespace, and `StratumCAD` re-exports them.
-let package = Package(
+var package = Package(
     name: "StratumCAD",
     platforms: [
         .macOS(.v13),
@@ -30,3 +30,17 @@ let package = Package(
         .testTarget(name: "StratumCADTests", dependencies: ["StratumCAD"])
     ]
 )
+
+// The demo app needs SwiftUI and Metal, so it exists on macOS only. The library targets above still
+// build on Linux. Run it from Xcode (scheme StratumCADDemo) or with `swift run StratumCADDemo`.
+#if os(macOS)
+package.products.append(.executable(name: "StratumCADDemo", targets: ["StratumCADDemo"]))
+package.targets.append(
+    .executableTarget(
+        name: "StratumCADDemo",
+        dependencies: ["StratumCAD"],
+        path: "Sources/StratumCADDemo",
+        resources: [.process("Shaders.metal")]
+    )
+)
+#endif
