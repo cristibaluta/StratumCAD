@@ -19,7 +19,7 @@ let package = Package(
         .target(name: "CADModel", dependencies: ["CADGeometry"]),
         .target(name: "CADSolver", dependencies: ["CADModel"]),
         .target(name: "CADJSON", dependencies: ["CADModel"]),
-        .target(name: "CADCommands", dependencies: ["CADModel"]),
+        .target(name: "CADCommands", dependencies: ["CADModel", "CADJSON"]),
         .target(
             name: "StratumCAD",
             dependencies: ["CADGeometry", "CADModel", "CADSolver", "CADJSON", "CADCommands"]

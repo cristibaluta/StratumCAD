@@ -15,6 +15,14 @@ extension CAD {
         public let changes: ChangeSet
     }
 
+    /// The result of running a transaction without committing it.
+    public struct DryRun<Value: Sendable>: Sendable {
+        public let value: Value
+        /// The document as it would be after the commit.
+        public let document: Document
+        public let changes: ChangeSet
+    }
+
     public struct Outcome<Value: Sendable>: Sendable {
         public let value: Value
         public let commit: CommitInfo
@@ -108,6 +116,18 @@ extension CAD {
             undoStack.append(UndoEntry(label: label, forward: tx.forward, inverse: tx.inverse.reversed()))
             redoStack.removeAll()
             return Outcome(value: value, commit: info)
+        }
+
+        /// Runs `body` on a working copy and validates the result like `perform`, but changes nothing:
+        /// no revision, no undo step, no notice, and the ID counter stays where it was. IDs allocated
+        /// in the working copy are the ones a real commit would hand out, so a preview matches the real result.
+        public func dryRun<Value: Sendable>(_ body: (inout Transaction) throws -> Value) throws -> DryRun<Value> {
+            var tx = Transaction(document: document)
+            let value = try body(&tx)
+            let problems = tx.document.validate()
+            guard problems.isEmpty else { throw TransactionError(problems: problems) }
+            tx.expandDependents()
+            return DryRun(value: value, document: tx.document, changes: tx.changes)
         }
 
         /// Reverts the last step. Returns nil when there is nothing to undo.

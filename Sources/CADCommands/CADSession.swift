@@ -1,0 +1,215 @@
+import CADModel
+
+/// A message for the app: an error pointing at a token, or information from a command.
+public struct CommandMessage: Sendable, Equatable {
+    public enum Severity: String, Sendable { case info, warning, error }
+
+    public var severity: Severity
+    public var text: String
+    /// Character range of the faulty token in the command text, when the message is about one.
+    public var range: Range<Int>?
+
+    public init(_ severity: Severity, _ text: String, range: Range<Int>? = nil) {
+        self.severity = severity
+        self.text = text
+        self.range = range
+    }
+}
+
+public struct CommandResult: Sendable {
+    /// False when nothing was done. The document is then unchanged.
+    public var succeeded: Bool
+    /// The revision after the command (unchanged when the command changed nothing).
+    public var revision: Int
+    public var changes: CAD.ChangeSet
+    public var messages: [CommandMessage]
+    public var createdIDs: [CAD.ID]
+
+    public var errorMessage: CommandMessage? { messages.first { $0.severity == .error } }
+}
+
+/// The shapes a command would make, without changing the document.
+public struct PreviewShape: Sendable, Equatable {
+    public var entity: CAD.ID
+    public var layer: CAD.ID
+    public var isConstruction: Bool
+    public var primitive: CAD.Primitive
+}
+
+public struct PreviewResult: Sendable {
+    public var succeeded: Bool
+    /// Entities the command would add or change, as geometry.
+    public var shapes: [PreviewShape]
+    public var removedEntities: Set<CAD.ID>
+    public var changes: CAD.ChangeSet
+    public var messages: [CommandMessage]
+}
+
+/// The single entry point of the library (spec "Single API"): one complete AutoCAD-style command in,
+/// one undoable step out. The library does not ask questions; the app collects the input.
+///
+/// ```swift
+/// let session = CADSession(document: doc)
+/// await session.execute("LINE 0,0 @100,0")   // one undo step
+/// await session.execute("U")                 // reverts it
+/// ```
+public actor CADSession {
+    private let store: CAD.DocumentStore
+    public nonisolated let registry: CommandRegistry
+
+    public init(document: CAD.Document = CAD.Document(), registry: CommandRegistry = .standard) {
+        self.store = CAD.DocumentStore(document: document)
+        self.registry = registry
+    }
+
+    // MARK: reading
+
+    /// An immutable copy of the document, for drawing and queries.
+    public func snapshot() async -> CAD.Snapshot { await store.snapshot() }
+
+    /// Change notices, one per new revision.
+    public func notices() async -> AsyncStream<CAD.CommitInfo> { await store.notices() }
+
+    public var canUndo: Bool { get async { await store.canUndo } }
+    public var canRedo: Bool { get async { await store.canRedo } }
+
+    /// Ordered arguments, prompts and options of a command, found by name or alias.
+    public nonisolated func spec(for name: String) -> CommandSpec? {
+        registry.command(named: name)?.spec
+    }
+
+    /// All commands, for command lists and autocomplete.
+    public nonisolated func allSpecs() -> [CommandSpec] {
+        registry.commands.map { $0.spec }
+    }
+
+    // MARK: writing
+
+    /// Parses and runs one complete command as one transaction. It succeeds completely or changes nothing.
+    /// Bad input returns a message that points at the faulty token.
+    @discardableResult
+    public func execute(_ input: String) async -> CommandResult {
+        let units = await store.snapshot().document.header.units
+        let prepared: (command: any CADCommand, invocation: Invocation)
+        do { prepared = try prepare(input, units: units) }
+        catch { return await failed(error) }
+
+        switch prepared.command.action {
+        case .undo: return await undo()
+        case .redo: return await redo()
+        case .edit: break
+        }
+
+        let command = prepared.command
+        let invocation = prepared.invocation
+        do {
+            let outcome = try await store.perform(input.trimmed) { (tx: inout CAD.Transaction) throws -> CommandOutput in
+                try command.run(invocation, in: &tx)
+            }
+            return CommandResult(
+                succeeded: true,
+                revision: outcome.commit.revision,
+                changes: outcome.commit.changes,
+                messages: outcome.value.messages.map { CommandMessage(.info, $0) },
+                createdIDs: outcome.value.createdIDs)
+        } catch {
+            return await failed(error)
+        }
+    }
+
+    @discardableResult
+    public func undo() async -> CommandResult {
+        do {
+            guard let info = try await store.undo() else {
+                return CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
+                                     messages: [CommandMessage(.warning, "Nothing to undo")], createdIDs: [])
+            }
+            return CommandResult(succeeded: true, revision: info.revision, changes: info.changes,
+                                 messages: [CommandMessage(.info, info.label)], createdIDs: [])
+        } catch {
+            return await failed(error)
+        }
+    }
+
+    @discardableResult
+    public func redo() async -> CommandResult {
+        do {
+            guard let info = try await store.redo() else {
+                return CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
+                                     messages: [CommandMessage(.warning, "Nothing to redo")], createdIDs: [])
+            }
+            return CommandResult(succeeded: true, revision: info.revision, changes: info.changes,
+                                 messages: [CommandMessage(.info, info.label)], createdIDs: [])
+        } catch {
+            return await failed(error)
+        }
+    }
+
+    /// Replaces the whole document (a file was opened). Clears undo and redo.
+    public func load(_ document: CAD.Document) async throws {
+        try await store.load(document)
+    }
+
+    // MARK: preview
+
+    /// The shapes the command would make, without changing the document: no revision, no undo step.
+    /// While the user moves the mouse, the app calls it with the cursor point as the last argument.
+    /// The geometry and IDs are the same as `execute` would then produce.
+    public func preview(_ input: String) async -> PreviewResult {
+        let units = await store.snapshot().document.header.units
+        do {
+            let prepared = try prepare(input, units: units)
+            guard prepared.command.action == .edit else {
+                throw CommandError("UNDO and REDO cannot be previewed", range: prepared.invocation.parsed.name.range)
+            }
+            let command = prepared.command
+            let invocation = prepared.invocation
+            let dry = try await store.dryRun { (tx: inout CAD.Transaction) throws -> CommandOutput in
+                try command.run(invocation, in: &tx)
+            }
+            let document = dry.document
+            var shapes: [PreviewShape] = []
+            for id in dry.changes.changedEntityIDs.sorted() {
+                guard let e = document.modelSpace.entities[id],
+                      let primitive = e.curve.primitive(position: { document.position(of: $0) }) else { continue }
+                shapes.append(PreviewShape(entity: id, layer: e.layer, isConstruction: e.isConstruction,
+                                           primitive: primitive))
+            }
+            return PreviewResult(succeeded: true, shapes: shapes, removedEntities: dry.changes.removedEntityIDs,
+                                 changes: dry.changes,
+                                 messages: dry.value.messages.map { CommandMessage(.info, $0) })
+        } catch {
+            return PreviewResult(succeeded: false, shapes: [], removedEntities: [], changes: CAD.ChangeSet(),
+                                 messages: [Self.message(for: error)])
+        }
+    }
+
+    // MARK: helpers
+
+    private nonisolated func prepare(_ input: String, units: CAD.LengthUnit) throws
+        -> (command: any CADCommand, invocation: Invocation) {
+        let parsed = try CommandParser.parse(input, defaultUnit: units)
+        guard let command = registry.command(named: parsed.name.text) else {
+            throw CommandError("unknown command \"\(parsed.name.text)\"", range: parsed.name.range)
+        }
+        return (command, Invocation(parsed: parsed, defaultUnit: units))
+    }
+
+    private static func message(for error: Error) -> CommandMessage {
+        switch error {
+        case let e as CommandError:
+            return CommandMessage(.error, e.message, range: e.range)
+        case let e as CAD.ModelError:
+            return CommandMessage(.error, e.description)
+        case let e as CAD.TransactionError:
+            return CommandMessage(.error, e.description)
+        default:
+            return CommandMessage(.error, "\(error)")
+        }
+    }
+
+    private func failed(_ error: Error) async -> CommandResult {
+        CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
+                      messages: [Self.message(for: error)], createdIDs: [])
+    }
+}

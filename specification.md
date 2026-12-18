@@ -373,12 +373,12 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 3.1 | Command text parsing: tokens, points (`100,200`, `@50,30`, `@100<45`), numbers with a decimal point, inch input, option letters, references (`#12`, `#12.end`), expressions in parentheses | Table-driven parser tests pass; bad input reports the faulty token |
-| 3.2 | The session, with `execute` and its result type (changes, revision, messages) | An unknown command returns a message and leaves the document unchanged |
-| 3.3 | Command protocol and registry: names, aliases, case-insensitive lookup, and argument descriptions for `spec(for:)` | A test command is registered and run by name and by alias, and `spec` lists its arguments |
-| 3.4 | Each `execute` as one transaction, with undo and redo as functions and as the commands `U` and `REDO` | A command that fails halfway leaves nothing behind; undo reverts the whole command |
-| 3.5 | `preview`: the shapes a command would make, without changing the document | The preview equals the geometry the command then creates, and the document revision does not change |
-| 3.6 | Transcript replay harness: a list of complete commands, compared with a stored JSON file | A transcript on an empty document gives the expected JSON |
+| 3.1 🟡 | Command text parsing: tokens, points (`100,200`, `@50,30`, `@100<45`), numbers with a decimal point, inch input, option letters, references (`#12`, `#12.end`), expressions in parentheses | Table-driven parser tests pass; bad input reports the faulty token |
+| 3.2 🟡 | The session, with `execute` and its result type (changes, revision, messages) | An unknown command returns a message and leaves the document unchanged |
+| 3.3 🟡 | Command protocol and registry: names, aliases, case-insensitive lookup, and argument descriptions for `spec(for:)` | A test command is registered and run by name and by alias, and `spec` lists its arguments |
+| 3.4 🟡 | Each `execute` as one transaction, with undo and redo as functions and as the commands `U` and `REDO` | A command that fails halfway leaves nothing behind; undo reverts the whole command |
+| 3.5 🟡 | `preview`: the shapes a command would make, without changing the document | The preview equals the geometry the command then creates, and the document revision does not change |
+| 3.6 🟡 | Transcript replay harness: a list of complete commands, compared with a stored JSON file | A transcript on an empty document gives the expected JSON |
 
 ### Phase 4. The first line
 
