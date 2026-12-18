@@ -25,10 +25,13 @@ class InteractiveMTKView: MTKView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
+        if let hoverArea {
+            removeTrackingArea(hoverArea)
+        }
         let area = NSTrackingArea(rect: .zero,
                                   options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
+                                  owner: self,
+                                  userInfo: nil)
         addTrackingArea(area)
         hoverArea = area
     }
@@ -63,7 +66,9 @@ struct MetalCanvasView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MTKView {
         let mtkView = InteractiveMTKView()
-        guard let renderer = MetalRenderer(metalView: mtkView) else { return mtkView }
+        guard let renderer = MetalRenderer(metalView: mtkView) else {
+            return mtkView
+        }
 
         context.coordinator.renderer = renderer
         context.coordinator.view = mtkView
@@ -88,9 +93,11 @@ struct MetalCanvasView: NSViewRepresentable {
         }
 
         // Setup Gesture Recognizers for Pan / Orbit and Click
-        let panGesture = NSPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        let panGesture = NSPanGestureRecognizer(target: context.coordinator,
+                                                action: #selector(Coordinator.handlePan(_:)))
         mtkView.addGestureRecognizer(panGesture)
-        let clickGesture = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleClick(_:)))
+        let clickGesture = NSClickGestureRecognizer(target: context.coordinator,
+                                                    action: #selector(Coordinator.handleClick(_:)))
         mtkView.addGestureRecognizer(clickGesture)
 
         return mtkView
@@ -133,7 +140,9 @@ struct MetalCanvasView: NSViewRepresentable {
         }
 
         @objc func handlePan(_ gesture: NSPanGestureRecognizer) {
-            guard let camera = renderer?.camera, let view = gesture.view else { return }
+            guard let camera = renderer?.camera, let view = gesture.view else {
+                return
+            }
             let translation = gesture.translation(in: view)
 
             if NSEvent.modifierFlags.contains(.shift) {
@@ -151,12 +160,16 @@ struct MetalCanvasView: NSViewRepresentable {
         }
 
         @objc func handleClick(_ gesture: NSClickGestureRecognizer) {
-            guard let point = modelPoint(at: gesture.location(in: gesture.view)) else { return }
+            guard let point = modelPoint(at: gesture.location(in: gesture.view)) else {
+                return
+            }
             parent.onClick(point)
         }
 
         func handleScroll(_ event: NSEvent) {
-            guard let camera = renderer?.camera, let view else { return }
+            guard let camera = renderer?.camera, let view else {
+                return
+            }
             let location = view.convert(event.locationInWindow, from: nil)
             let before = modelPoint(at: location)
 

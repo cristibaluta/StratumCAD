@@ -17,7 +17,9 @@ public enum ReferenceResolver {
     /// Resolves `#12` (a point), `#12.start`, `#12.end`, `#12.center` (existing points of an entity)
     /// or `#12.mid` (a computed position, with no point ID).
     public static func point(_ ref: Reference, in doc: CAD.Document, token: CommandToken?) throws -> ResolvedPoint {
-        func fail(_ m: String) -> CommandError { CommandError(m, range: token?.range) }
+        func fail(_ m: String) -> CommandError {
+            CommandError(m, range: token?.range)
+        }
 
         guard let part = ref.part else {
             if let p = doc.modelSpace.points[ref.id] {
@@ -37,7 +39,9 @@ public enum ReferenceResolver {
             throw fail("there is no object #\(ref.id)")
         }
         func existing(_ pid: CAD.ID) throws -> ResolvedPoint {
-            guard let p = doc.modelSpace.points[pid] else { throw fail("#\(ref.id) uses a missing point") }
+            guard let p = doc.modelSpace.points[pid] else {
+                throw fail("#\(ref.id) uses a missing point")
+            }
             return ResolvedPoint(position: p.position, pointID: pid)
         }
         func computed(_ t: Double) throws -> ResolvedPoint {

@@ -40,12 +40,16 @@ public enum PointInput: Sendable, Equatable {
         case .absolute(let p):
             return p
         case .relative(let d):
-            guard let base else { return nil }
+            guard let base else {
+                return nil
+            }
             return base + d
         case let .polar(distance, degrees, relative):
             let v = Self.polarVector(distance: distance, degrees: degrees)
             if relative {
-                guard let base else { return nil }
+                guard let base else {
+                    return nil
+                }
                 return base + v
             }
             return v
@@ -55,7 +59,9 @@ public enum PointInput: Sendable, Equatable {
     /// Exact at 0, 90, 180 and 270 degrees, so `@100<90` is (0, 100) and not (6e-15, 100).
     static func polarVector(distance: Double, degrees: Double) -> SIMD2<Double> {
         var a = degrees.truncatingRemainder(dividingBy: 360)
-        if a < 0 { a += 360 }
+        if a < 0 {
+            a += 360
+        }
         switch a {
         case 0: return SIMD2(distance, 0)
         case 90: return SIMD2(0, distance)
@@ -113,21 +119,32 @@ public enum CommandParser {
 
     // MARK: tokens
 
-    private static func isSpace(_ c: Character) -> Bool { c == " " || c == "\t" || c == "\n" || c == "\r" }
+    private static func isSpace(_ c: Character) -> Bool {
+        c == " " || c == "\t" || c == "\n" || c == "\r"
+    }
 
     static func tokenize(_ input: String) throws -> [CommandToken] {
         let chars = Array(input)
         var tokens: [CommandToken] = []
         var i = 0
         while i < chars.count {
-            if isSpace(chars[i]) { i += 1; continue }
+            if isSpace(chars[i]) {
+                i += 1
+                continue
+            }
             let start = i
             if chars[i] == "(" {
                 var depth = 0
                 var j = i
                 while j < chars.count {
-                    if chars[j] == "(" { depth += 1 }
-                    else if chars[j] == ")" { depth -= 1; if depth == 0 { break } }
+                    if chars[j] == "(" {
+                        depth += 1
+                    } else if chars[j] == ")" {
+                        depth -= 1
+                        if depth == 0 {
+                            break
+                        }
+                    }
                     j += 1
                 }
                 guard j < chars.count else {
@@ -139,7 +156,9 @@ public enum CommandParser {
                 }
             } else if chars[i] == "\"" {
                 var j = i + 1
-                while j < chars.count, chars[j] != "\"" { j += 1 }
+                while j < chars.count, chars[j] != "\"" {
+                    j += 1
+                }
                 guard j < chars.count else {
                     throw CommandError("missing closing quote", range: start..<chars.count)
                 }
@@ -148,7 +167,9 @@ public enum CommandParser {
                     throw CommandError("expected a space after the closing quote", range: start..<(i + 1))
                 }
             } else {
-                while i < chars.count, !isSpace(chars[i]) { i += 1 }
+                while i < chars.count, !isSpace(chars[i]) {
+                    i += 1
+                }
             }
             tokens.append(CommandToken(text: String(chars[start..<i]), range: start..<i))
         }
@@ -159,11 +180,15 @@ public enum CommandParser {
 
     static func classify(_ t: CommandToken, defaultUnit: CAD.LengthUnit) throws -> CommandArgument {
         let s = t.text
-        func fail(_ m: String) -> CommandError { CommandError(m, range: t.range) }
+        func fail(_ m: String) -> CommandError {
+            CommandError(m, range: t.range)
+        }
 
         if s.hasPrefix("(") {
             let inner = String(s.dropFirst().dropLast()).trimmed
-            guard !inner.isEmpty else { throw fail("empty expression") }
+            guard !inner.isEmpty else {
+                throw fail("empty expression")
+            }
             return .expression(inner)
         }
         if s.hasPrefix("\"") {
@@ -178,7 +203,9 @@ public enum CommandParser {
         if s.hasPrefix("@") {
             return .point(try parsePoint(String(s.dropFirst()), relative: true, defaultUnit: defaultUnit, fail))
         }
-        guard let first = s.first else { throw fail("empty token") }
+        guard let first = s.first else {
+            throw fail("empty token")
+        }
 
         let startsNumeric = ("0"..."9").contains(first) || first == "-" || first == "+" || first == "."
         if startsNumeric {
@@ -208,14 +235,18 @@ public enum CommandParser {
         guard pieces.count <= 2, let idText = pieces.first, let id = CAD.ID(idText), id != 0 else {
             throw fail("a reference is #12 or #12.end (end, start, mid or center)")
         }
-        if pieces.count == 1 { return Reference(id: id) }
+        if pieces.count == 1 {
+            return Reference(id: id)
+        }
         guard let part = Reference.Part(rawValue: pieces[1].lowercased()) else {
             throw fail("unknown reference part \"\(pieces[1])\"; use start, end, mid or center")
         }
         return Reference(id: id, part: part)
     }
 
-    private static func parsePoint(_ s: String, relative: Bool, defaultUnit: CAD.LengthUnit,
+    private static func parsePoint(_ s: String,
+                                   relative: Bool,
+                                   defaultUnit: CAD.LengthUnit,
                                    _ fail: (String) -> CommandError) throws -> PointInput {
         func millimetres(_ text: Substring, _ what: String) throws -> Double {
             guard let n = parseNumber(String(text)) else {
@@ -225,7 +256,9 @@ public enum CommandParser {
         }
         if s.contains("<") {
             let parts = s.split(separator: "<", omittingEmptySubsequences: false)
-            guard parts.count == 2 else { throw fail("a polar point is distance<angle, for example @100<45") }
+            guard parts.count == 2 else {
+                throw fail("a polar point is distance<angle, for example @100<45")
+            }
             let distance = try millimetres(parts[0], "distance")
             guard let angle = parseNumber(String(parts[1])), angle.unit == nil else {
                 throw fail("\"\(parts[1])\" is not an angle in degrees")
@@ -246,36 +279,72 @@ public enum CommandParser {
         var body = s
         var unit: CAD.LengthUnit? = nil
         let lower = s.lowercased()
-        if lower.hasSuffix("mm") { unit = .millimetre; body = String(s.dropLast(2)) }
-        else if lower.hasSuffix("in") { unit = .inch; body = String(s.dropLast(2)) }
-        guard isPlainDecimal(body) else { return nil }
+        if lower.hasSuffix("mm") {
+            unit = .millimetre
+            body = String(s.dropLast(2))
+        } else if lower.hasSuffix("in") {
+            unit = .inch
+            body = String(s.dropLast(2))
+        }
+        guard isPlainDecimal(body) else {
+            return nil
+        }
         var text = body
-        if text.hasSuffix(".") { text += "0" }
-        if text.hasPrefix(".") { text = "0" + text }
-        if text.hasPrefix("-.") { text = "-0" + text.dropFirst() }
-        if text.hasPrefix("+.") { text = "0" + text.dropFirst() }
-        guard let v = Double(text), v.isFinite else { return nil }
+        if text.hasSuffix(".") {
+            text += "0"
+        }
+        if text.hasPrefix(".") {
+            text = "0" + text
+        }
+        if text.hasPrefix("-.") {
+            text = "-0" + text.dropFirst()
+        }
+        if text.hasPrefix("+.") {
+            text = "0" + text.dropFirst()
+        }
+        guard let v = Double(text), v.isFinite else {
+            return nil
+        }
         return (v, unit)
     }
 
     private static func isPlainDecimal(_ s: String) -> Bool {
         let u = Array(s.utf8)
-        func digit(_ b: UInt8) -> Bool { b >= 48 && b <= 57 }
+        func digit(_ b: UInt8) -> Bool {
+            b >= 48 && b <= 57
+        }
         var i = 0
-        if i < u.count, u[i] == 43 || u[i] == 45 { i += 1 }
+        if i < u.count, u[i] == 43 || u[i] == 45 {
+            i += 1
+        }
         var digits = 0
-        while i < u.count, digit(u[i]) { i += 1; digits += 1 }
+        while i < u.count, digit(u[i]) {
+            i += 1
+            digits += 1
+        }
         if i < u.count, u[i] == 46 {
             i += 1
-            while i < u.count, digit(u[i]) { i += 1; digits += 1 }
+            while i < u.count, digit(u[i]) {
+                i += 1
+                digits += 1
+            }
         }
-        guard digits > 0 else { return false }
+        guard digits > 0 else {
+            return false
+        }
         if i < u.count, u[i] == 101 || u[i] == 69 {
             i += 1
-            if i < u.count, u[i] == 43 || u[i] == 45 { i += 1 }
+            if i < u.count, u[i] == 43 || u[i] == 45 {
+                i += 1
+            }
             var exp = 0
-            while i < u.count, digit(u[i]) { i += 1; exp += 1 }
-            guard exp > 0 else { return false }
+            while i < u.count, digit(u[i]) {
+                i += 1
+                exp += 1
+            }
+            guard exp > 0 else {
+                return false
+            }
         }
         return i == u.count
     }

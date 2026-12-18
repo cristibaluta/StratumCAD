@@ -15,7 +15,9 @@ import StratumCAD
 enum DrawTool: String, CaseIterable, Identifiable {
     case line, rectangle, polygon
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var title: String {
         switch self {
@@ -53,7 +55,9 @@ final class CursorReadout: ObservableObject {
     @Published var point: SIMD2<Double>? = nil
 
     var text: String {
-        guard let point else { return "X –   Y –" }
+        guard let point else {
+            return "X –   Y –"
+        }
         return "X \(Demo.format(point.x))   Y \(Demo.format(point.y))"
     }
 }
@@ -88,10 +92,16 @@ final class Workspace: ObservableObject {
     // Drawing with the mouse.
     /// The selected shape tool; nil means the mouse only pans, orbits and zooms.
     @Published var tool: DrawTool? = nil {
-        didSet { if tool != oldValue { cancelDrawing() } }
+        didSet {
+            if tool != oldValue {
+                cancelDrawing()
+            }
+        }
     }
     @Published var polygonSides = 6
-    var drawing: Bool { tool != nil }
+    var drawing: Bool {
+        tool != nil
+    }
     @Published var snapToGrid = false
     @Published private(set) var pending: [SIMD2<Double>] = []
 
@@ -106,7 +116,9 @@ final class Workspace: ObservableObject {
     private var cursor: SIMD2<Double>? = nil
     /// Not published: a new rubber band goes to the canvas directly, so it never redraws the window.
     private var previewBatches: [GPUBatch] = [] {
-        didSet { previewChannel.handler?(previewBatches) }
+        didSet {
+            previewChannel.handler?(previewBatches)
+        }
     }
     private var generation = 0
     private var previewRunning = false
@@ -139,24 +151,33 @@ final class Workspace: ObservableObject {
     /// A command typed in the command field.
     func submit(_ text: String) async {
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !command.isEmpty else { return }
+        guard !command.isEmpty else {
+            return
+        }
         await send(command)
         await refresh()
     }
 
-    func undo() async { await submit("U") }
-    func redo() async { await submit("REDO") }
+    func undo() async {
+        await submit("U")
+    }
+    func redo() async {
+        await submit("REDO")
+    }
 
     private func send(_ command: String) async {
         let result = await session.execute(command)
         if result.succeeded {
             errorMessage = nil
-            history.append(HistoryEntry(command: command, succeeded: true,
+            history.append(HistoryEntry(command: command,
+                                        succeeded: true,
                                         message: result.messages.first?.text))
         } else {
             let message = result.errorMessage ?? result.messages.first
             var text = message?.text ?? "The command failed"
-            if let range = message?.range { text += " (column \(range.lowerBound + 1))" }
+            if let range = message?.range {
+                text += " (column \(range.lowerBound + 1))"
+            }
             errorMessage = text
             history.append(HistoryEntry(command: command, succeeded: false, message: text))
         }
@@ -194,7 +215,8 @@ final class Workspace: ObservableObject {
             let text = try await session.save()
             try await session.load(json: text)
             errorMessage = nil
-            history.append(HistoryEntry(command: "(saved to JSON and loaded again)", succeeded: true,
+            history.append(HistoryEntry(command: "(saved to JSON and loaded again)",
+                                        succeeded: true,
                                         message: "\(text.utf8.count) bytes; undo and redo start over"))
             await refresh()
         } catch {
@@ -205,7 +227,9 @@ final class Workspace: ObservableObject {
     // MARK: - Drawing with the mouse
 
     private func snapped(_ p: SIMD2<Double>) -> SIMD2<Double> {
-        guard snapToGrid else { return p }
+        guard snapToGrid else {
+            return p
+        }
         let s = Workspace.snapStep
         return SIMD2((p.x / s).rounded() * s, (p.y / s).rounded() * s)
     }
@@ -217,9 +241,13 @@ final class Workspace: ObservableObject {
     }
 
     func click(_ point: SIMD2<Double>) {
-        guard let tool else { return }
+        guard let tool else {
+            return
+        }
         let p = snapped(point)
-        if let last = pending.last, last.distance(to: p) < 1e-9 { return }
+        if let last = pending.last, last.distance(to: p) < 1e-9 {
+            return
+        }
         pending.append(p)
 
         // Rectangle and polygon are complete after two clicks; a line goes on until it is finished.
@@ -246,7 +274,9 @@ final class Workspace: ObservableObject {
             return
         }
         var command = Workspace.lineCommand(pending)
-        if close && pending.count >= 3 { command += " C" }
+        if close && pending.count >= 3 {
+            command += " C"
+        }
         cancelDrawing()
         await send(command)
         await refresh()
@@ -270,16 +300,24 @@ final class Workspace: ObservableObject {
         case .line:
             return points.count >= 2 ? Workspace.lineCommand(points) : nil
         case .rectangle:
-            guard points.count == 2 else { return nil }
+            guard points.count == 2 else {
+                return nil
+            }
             let a = points[0], b = points[1]
-            guard abs(a.x - b.x) > 1e-9, abs(a.y - b.y) > 1e-9 else { return nil }
+            guard abs(a.x - b.x) > 1e-9, abs(a.y - b.y) > 1e-9 else {
+                return nil
+            }
             let corners = [a, SIMD2(b.x, a.y), b, SIMD2(a.x, b.y)]
             return Workspace.lineCommand(corners) + " C"
         case .polygon:
-            guard points.count == 2, polygonSides >= 3 else { return nil }
+            guard points.count == 2, polygonSides >= 3 else {
+                return nil
+            }
             let center = points[0], corner = points[1]
             let radius = center.distance(to: corner)
-            guard radius > 1e-9 else { return nil }
+            guard radius > 1e-9 else {
+                return nil
+            }
             let start = atan2(corner.y - center.y, corner.x - center.x)
             let step = 2 * Double.pi / Double(polygonSides)
             let corners = (0..<polygonSides).map { i in
@@ -295,7 +333,9 @@ final class Workspace: ObservableObject {
     /// finishes, only the latest cursor position is used.
     private func updatePreview() {
         previewDirty = true
-        guard !previewRunning else { return }
+        guard !previewRunning else {
+            return
+        }
         previewRunning = true
         Task {
             while previewDirty {
@@ -307,7 +347,9 @@ final class Workspace: ObservableObject {
                     continue
                 }
                 let result = await session.preview(command)
-                guard token == generation else { continue }
+                guard token == generation else {
+                    continue
+                }
                 previewBatches = result.succeeded
                     ? builder.gpuBatches(from: result.batch, color: Demo.previewColor)
                     : []

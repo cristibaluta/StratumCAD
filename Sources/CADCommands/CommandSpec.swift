@@ -29,8 +29,12 @@ public struct CommandSpec: Sendable, Equatable {
         public var repeats: Bool
         public var options: [Option]
 
-        public init(name: String, prompt: String, kind: ArgumentKind, isRequired: Bool = true,
-                    repeats: Bool = false, options: [Option] = []) {
+        public init(name: String,
+                    prompt: String,
+                    kind: ArgumentKind,
+                    isRequired: Bool = true,
+                    repeats: Bool = false,
+                    options: [Option] = []) {
             self.name = name
             self.prompt = prompt
             self.kind = kind
@@ -98,5 +102,7 @@ public protocol CADCommand: Sendable {
 }
 
 extension CADCommand {
-    public var action: SessionAction { .edit }
+    public var action: SessionAction {
+        .edit
+    }
 }

@@ -16,8 +16,10 @@ extension CAD {
         public var appVersion: String?
         public var libraryVersion: String
 
-        public init(schemaVersion: Int = CAD.currentSchemaVersion, units: LengthUnit = .millimetre,
-                    tolerances: Tolerances = .standard, appVersion: String? = nil,
+        public init(schemaVersion: Int = CAD.currentSchemaVersion,
+                    units: LengthUnit = .millimetre,
+                    tolerances: Tolerances = .standard,
+                    appVersion: String? = nil,
                     libraryVersion: String = "0.1.0") {
             self.schemaVersion = schemaVersion
             self.units = units

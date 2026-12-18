@@ -4,7 +4,9 @@ import CADModel
 public struct CommandRegistry: Sendable {
     public struct RegistrationError: Error, Equatable, Sendable, CustomStringConvertible {
         public let message: String
-        public var description: String { message }
+        public var description: String {
+            message
+        }
     }
 
     private var table: [String: any CADCommand] = [:]
@@ -26,7 +28,9 @@ public struct CommandRegistry: Sendable {
                 throw RegistrationError(message: "\"\(n)\" is already registered")
             }
         }
-        for n in names { table[n] = command }
+        for n in names {
+            table[n] = command
+        }
         primaryNames.append(spec.name.uppercased())
     }
 
@@ -35,7 +39,9 @@ public struct CommandRegistry: Sendable {
     }
 
     /// Every command once, in registration order.
-    public var commands: [any CADCommand] { primaryNames.compactMap { table[$0] } }
+    public var commands: [any CADCommand] {
+        primaryNames.compactMap { table[$0] }
+    }
 
     /// The commands that ship with the library. Later phases add their commands here.
     public static var standard: CommandRegistry {
@@ -50,8 +56,12 @@ public struct CommandRegistry: Sendable {
 
 /// `UNDO` (`U`): reverts the last step. Handled by the session, not by a transaction.
 struct UndoCommand: CADCommand {
-    var spec: CommandSpec { CommandSpec(name: "UNDO", aliases: ["U"], summary: "Undo the last command") }
-    var action: SessionAction { .undo }
+    var spec: CommandSpec {
+        CommandSpec(name: "UNDO", aliases: ["U"], summary: "Undo the last command")
+    }
+    var action: SessionAction {
+        .undo
+    }
     func run(_ invocation: Invocation, in tx: inout CAD.Transaction) throws -> CommandOutput {
         throw CommandError("UNDO is handled by the session")
     }
@@ -59,8 +69,12 @@ struct UndoCommand: CADCommand {
 
 /// `REDO`: repeats the step that was undone.
 struct RedoCommand: CADCommand {
-    var spec: CommandSpec { CommandSpec(name: "REDO", summary: "Redo the last undone command") }
-    var action: SessionAction { .redo }
+    var spec: CommandSpec {
+        CommandSpec(name: "REDO", summary: "Redo the last undone command")
+    }
+    var action: SessionAction {
+        .redo
+    }
     func run(_ invocation: Invocation, in tx: inout CAD.Transaction) throws -> CommandOutput {
         throw CommandError("REDO is handled by the session")
     }

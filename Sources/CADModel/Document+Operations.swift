@@ -9,7 +9,9 @@ extension CAD.Document {
     }
 
     private func requireFree(_ id: CAD.ID) throws {
-        guard id != 0 else { throw CAD.ModelError(.invalidID, "ID 0 is not valid") }
+        guard id != 0 else {
+            throw CAD.ModelError(.invalidID, "ID 0 is not valid")
+        }
         guard !isIDUsed(id) else {
             throw CAD.ModelError(.duplicateID, "ID #\(id) is already in use", object: id)
         }
@@ -39,12 +41,16 @@ extension CAD.Document {
             changes.recordAdded(.point(id))
             return .removePoint(id: id)
         case let .removePoint(id):
-            guard let old = modelSpace.points[id] else { throw missing("point", id) }
+            guard let old = modelSpace.points[id] else {
+                throw missing("point", id)
+            }
             modelSpace.points[id] = nil
             changes.recordRemoved(.point(id))
             return .addPoint(id: id, old)
         case let .movePoint(id, position):
-            guard let old = modelSpace.points[id] else { throw missing("point", id) }
+            guard let old = modelSpace.points[id] else {
+                throw missing("point", id)
+            }
             guard position.x.isFinite, position.y.isFinite else {
                 throw CAD.ModelError(.invalidValue, "point position must be finite", object: id)
             }
@@ -60,12 +66,16 @@ extension CAD.Document {
             changes.recordAdded(.entity(id))
             return .removeEntity(id: id)
         case let .removeEntity(id):
-            guard let old = modelSpace.entities[id] else { throw missing("entity", id) }
+            guard let old = modelSpace.entities[id] else {
+                throw missing("entity", id)
+            }
             modelSpace.entities[id] = nil
             changes.recordRemoved(.entity(id))
             return .addEntity(id: id, old)
         case let .setEntity(id, e):
-            guard let old = modelSpace.entities[id] else { throw missing("entity", id) }
+            guard let old = modelSpace.entities[id] else {
+                throw missing("entity", id)
+            }
             modelSpace.entities[id] = e
             changes.recordModified(.entity(id))
             return .setEntity(id: id, old)
@@ -78,12 +88,16 @@ extension CAD.Document {
             changes.recordAdded(.path(id))
             return .removePath(id: id)
         case let .removePath(id):
-            guard let old = modelSpace.paths[id] else { throw missing("path", id) }
+            guard let old = modelSpace.paths[id] else {
+                throw missing("path", id)
+            }
             modelSpace.paths[id] = nil
             changes.recordRemoved(.path(id))
             return .addPath(id: id, old)
         case let .setPath(id, p):
-            guard let old = modelSpace.paths[id] else { throw missing("path", id) }
+            guard let old = modelSpace.paths[id] else {
+                throw missing("path", id)
+            }
             modelSpace.paths[id] = p
             changes.recordModified(.path(id))
             return .setPath(id: id, old)
@@ -96,12 +110,16 @@ extension CAD.Document {
             changes.recordAdded(.constraint(id))
             return .removeConstraint(id: id)
         case let .removeConstraint(id):
-            guard let old = modelSpace.constraints[id] else { throw missing("constraint", id) }
+            guard let old = modelSpace.constraints[id] else {
+                throw missing("constraint", id)
+            }
             modelSpace.constraints[id] = nil
             changes.recordRemoved(.constraint(id))
             return .addConstraint(id: id, old)
         case let .setConstraint(id, c):
-            guard let old = modelSpace.constraints[id] else { throw missing("constraint", id) }
+            guard let old = modelSpace.constraints[id] else {
+                throw missing("constraint", id)
+            }
             modelSpace.constraints[id] = c
             changes.recordModified(.constraint(id))
             return .setConstraint(id: id, old)

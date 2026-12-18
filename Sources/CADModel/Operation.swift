@@ -25,21 +25,31 @@ extension CAD {
 
         public init() {}
 
-        public var isEmpty: Bool { !isFullReload && added.isEmpty && modified.isEmpty && removed.isEmpty }
+        public var isEmpty: Bool {
+            !isFullReload && added.isEmpty && modified.isEmpty && removed.isEmpty
+        }
 
         /// Net effect rules: add then remove cancels out; add then modify stays an add;
         /// remove then add (undo/redo of a removal) is a modification.
         mutating func recordAdded(_ r: ObjectRef) {
-            if removed.remove(r) != nil { modified.insert(r) } else { added.insert(r) }
+            if removed.remove(r) != nil {
+                modified.insert(r)
+            } else {
+                added.insert(r)
+            }
         }
 
         mutating func recordModified(_ r: ObjectRef) {
-            if added.contains(r) || removed.contains(r) { return }
+            if added.contains(r) || removed.contains(r) {
+                return
+            }
             modified.insert(r)
         }
 
         mutating func recordRemoved(_ r: ObjectRef) {
-            if added.remove(r) != nil { return }
+            if added.remove(r) != nil {
+                return
+            }
             modified.remove(r)
             removed.insert(r)
         }
@@ -47,13 +57,21 @@ extension CAD {
         /// Entities that were added or modified (their drawing must be rebuilt).
         public var changedEntityIDs: Set<ID> {
             var out = Set<ID>()
-            for r in added.union(modified) { if case let .entity(id) = r { out.insert(id) } }
+            for r in added.union(modified) {
+                if case let .entity(id) = r {
+                    out.insert(id)
+                }
+            }
             return out
         }
 
         public var removedEntityIDs: Set<ID> {
             var out = Set<ID>()
-            for r in removed { if case let .entity(id) = r { out.insert(id) } }
+            for r in removed {
+                if case let .entity(id) = r {
+                    out.insert(id)
+                }
+            }
             return out
         }
     }

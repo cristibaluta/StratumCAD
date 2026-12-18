@@ -11,19 +11,25 @@ enum DocumentEncoder {
         var keys = Set<String>()
 
         mutating func add(_ key: String, _ value: JSONNode) {
-            guard keys.insert(key).inserted else { return }
+            guard keys.insert(key).inserted else {
+                return
+            }
             members.append(Member(key: key, value: value))
         }
 
         /// Appends preserved unknown keys (sorted), skipping any key already written.
         mutating func addExtras(_ extra: [String: JSONValue]?, _ context: String) throws {
-            guard let extra else { return }
+            guard let extra else {
+                return
+            }
             for key in extra.keys.sorted() where !keys.contains(key) {
                 add(key, try valueNode(extra[key]!, context + "." + key))
             }
         }
 
-        var node: JSONNode { .object(members) }
+        var node: JSONNode {
+            .object(members)
+        }
     }
 
     // MARK: scalars
@@ -32,14 +38,24 @@ enum DocumentEncoder {
         guard d.isFinite else {
             throw CAD.JSONError(.nonFiniteNumber, "\(context) is not a finite number")
         }
-        if d == 0 { return d.sign == .minus ? "-0.0" : "0" }
-        if d == d.rounded(), abs(d) < 1e15 { return String(Int64(d)) }
+        if d == 0 {
+            return d.sign == .minus ? "-0.0" : "0"
+        }
+        if d == d.rounded(), abs(d) < 1e15 {
+            return String(Int64(d))
+        }
         return "\(d)"                       // shortest text that reads back as the same Double
     }
 
-    static func num(_ d: Double, _ context: String) throws -> JSONNode { .number(try formatDouble(d, context)) }
-    static func id(_ v: CAD.ID) -> JSONNode { .number(String(v)) }
-    static func ids(_ v: [CAD.ID]) -> JSONNode { .array(v.map { id($0) }) }
+    static func num(_ d: Double, _ context: String) throws -> JSONNode {
+        .number(try formatDouble(d, context))
+    }
+    static func id(_ v: CAD.ID) -> JSONNode {
+        .number(String(v))
+    }
+    static func ids(_ v: [CAD.ID]) -> JSONNode {
+        .array(v.map { id($0) })
+    }
     static func point(_ p: SIMD2<Double>, _ context: String) throws -> JSONNode {
         .array([try num(p.x, context + "[0]"), try num(p.y, context + "[1]")])
     }
@@ -52,7 +68,9 @@ enum DocumentEncoder {
         case .string(let s): return .string(s)
         case .array(let items):
             var out: [JSONNode] = []
-            for (i, item) in items.enumerated() { out.append(try valueNode(item, context + "[\(i)]")) }
+            for (i, item) in items.enumerated() {
+                out.append(try valueNode(item, context + "[\(i)]"))
+            }
             return .array(out)
         case .object(let dict):
             var out: [Member] = []
@@ -93,7 +111,9 @@ enum DocumentEncoder {
         root.add("tolerances", tol.node)
 
         root.add("libraryVersion", .string(doc.header.libraryVersion))
-        if let app = doc.header.appVersion { root.add("appVersion", .string(app)) }
+        if let app = doc.header.appVersion {
+            root.add("appVersion", .string(app))
+        }
 
         var tables = Builder()
         tables.add("layers", .array(try doc.tables.layers.keys.sorted().map { key in
@@ -140,8 +160,12 @@ enum DocumentEncoder {
         b.add("id", id(key))
         b.add("name", .string(l.name))
         b.add("color", colorNode(l.color))
-        if let lt = l.linetype { b.add("linetype", id(lt)) }
-        if let w = l.lineweight { b.add("lineweight", try num(w, "layer #\(key) lineweight")) }
+        if let lt = l.linetype {
+            b.add("linetype", id(lt))
+        }
+        if let w = l.lineweight {
+            b.add("lineweight", try num(w, "layer #\(key) lineweight"))
+        }
         b.add("hidden", .bool(l.isHidden))
         b.add("frozen", .bool(l.isFrozen))
         b.add("locked", .bool(l.isLocked))
@@ -154,7 +178,9 @@ enum DocumentEncoder {
         b.add("id", id(key))
         b.add("name", .string(l.name))
         b.add("pattern", .array(try l.pattern.enumerated().map { try num($1, "linetype #\(key) pattern[\($0)]") }))
-        if !l.details.isEmpty { b.add("details", .string(l.details)) }
+        if !l.details.isEmpty {
+            b.add("details", .string(l.details))
+        }
         try b.addExtras(unknown.records["linetypes/\(key)"], "linetype #\(key)")
         return b.node
     }
@@ -192,25 +218,45 @@ enum DocumentEncoder {
         var rawData: [String: JSONValue]? = nil
         switch e.curve {
         case .point(let p):
-            b.add("type", .string("point")); b.add("point", id(p))
+            b.add("type", .string("point"))
+            b.add("point", id(p))
         case let .line(s, en):
-            b.add("type", .string("line")); b.add("start", id(s)); b.add("end", id(en))
+            b.add("type", .string("line"))
+            b.add("start", id(s))
+            b.add("end", id(en))
         case let .circle(c, r):
-            b.add("type", .string("circle")); b.add("center", id(c)); b.add("radius", try num(r, ctx + " radius"))
+            b.add("type", .string("circle"))
+            b.add("center", id(c))
+            b.add("radius", try num(r, ctx + " radius"))
         case let .arc(c, s, en, ccw):
-            b.add("type", .string("arc")); b.add("center", id(c)); b.add("start", id(s))
-            b.add("end", id(en)); b.add("ccw", .bool(ccw))
+            b.add("type", .string("arc"))
+            b.add("center", id(c))
+            b.add("start", id(s))
+            b.add("end", id(en))
+            b.add("ccw", .bool(ccw))
         case .raw(let r):
             b.add("type", .string(r.type))
             rawData = r.data
         }
         b.add("layer", id(e.layer))
-        if e.color != .byLayer { b.add("color", colorNode(e.color)) }
-        if let lt = e.linetype { b.add("linetype", id(lt)) }
-        if let w = e.lineweight { b.add("lineweight", try num(w, ctx + " lineweight")) }
-        if !e.isVisible { b.add("visible", .bool(false)) }
-        if e.isConstruction { b.add("construction", .bool(true)) }
-        if !e.xdata.isEmpty { b.add("xdata", try valueNode(.object(e.xdata), ctx + ".xdata")) }
+        if e.color != .byLayer {
+            b.add("color", colorNode(e.color))
+        }
+        if let lt = e.linetype {
+            b.add("linetype", id(lt))
+        }
+        if let w = e.lineweight {
+            b.add("lineweight", try num(w, ctx + " lineweight"))
+        }
+        if !e.isVisible {
+            b.add("visible", .bool(false))
+        }
+        if e.isConstruction {
+            b.add("construction", .bool(true))
+        }
+        if !e.xdata.isEmpty {
+            b.add("xdata", try valueNode(.object(e.xdata), ctx + ".xdata"))
+        }
         try b.addExtras(rawData, ctx)
         try b.addExtras(unknown.records["entities/\(key)"], ctx)
         return b.node
@@ -228,7 +274,9 @@ enum DocumentEncoder {
             b.add("refs", ids(c.refs))
             if let d = c.dimension {
                 b.add("value", try num(d.value, ctx + " value"))
-                if let x = d.expression { b.add("expression", .string(x)) }
+                if let x = d.expression {
+                    b.add("expression", .string(x))
+                }
                 b.add("driving", .bool(d.isDriving))
                 b.add("label", try point(d.labelPosition, ctx + " label"))
             }
@@ -236,7 +284,9 @@ enum DocumentEncoder {
             items.append((key, b.node))
         }
         for (name, value) in doc.unknown.rawRecords where name.hasPrefix("constraints/") {
-            guard let key = CAD.ID(name.dropFirst("constraints/".count)) else { continue }
+            guard let key = CAD.ID(name.dropFirst("constraints/".count)) else {
+                continue
+            }
             items.append((key, try valueNode(value, name)))
         }
         return items.sorted { $0.0 < $1.0 }.map { $0.1 }

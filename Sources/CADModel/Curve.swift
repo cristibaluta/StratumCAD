@@ -3,7 +3,9 @@ import CADGeometry
 extension CAD {
     public struct Point: Sendable, Equatable {
         public var position: SIMD2<Double>
-        public init(_ position: SIMD2<Double>) { self.position = position }
+        public init(_ position: SIMD2<Double>) {
+            self.position = position
+        }
     }
 
     /// Something the library does not understand, kept so a round trip loses nothing.
@@ -86,16 +88,24 @@ extension CAD {
         public func primitive(position: (ID) -> SIMD2<Double>?) -> Primitive? {
             switch self {
             case .point(let id):
-                guard let p = position(id) else { return nil }
+                guard let p = position(id) else {
+                    return nil
+                }
                 return Primitive.point(p)
             case let .line(s, e):
-                guard let a = position(s), let b = position(e) else { return nil }
+                guard let a = position(s), let b = position(e) else {
+                    return nil
+                }
                 return Primitive.line(start: a, end: b)
             case let .circle(c, r):
-                guard let p = position(c) else { return nil }
+                guard let p = position(c) else {
+                    return nil
+                }
                 return Primitive.circle(center: p, radius: r)
             case let .arc(c, s, e, ccw):
-                guard let cp = position(c), let sp = position(s), let ep = position(e) else { return nil }
+                guard let cp = position(c), let sp = position(s), let ep = position(e) else {
+                    return nil
+                }
                 let a0 = (sp - cp).angle, a1 = (ep - cp).angle
                 let sweep = ccw ? CAD.ccwSweep(from: a0, to: a1) : -CAD.ccwSweep(from: a1, to: a0)
                 return Primitive.arc(center: cp, radius: cp.distance(to: sp), startAngle: a0, sweep: sweep)
@@ -104,7 +114,8 @@ extension CAD {
             }
         }
 
-        private static func need(_ id: ID, _ role: String,
+        private static func need(_ id: ID,
+                                 _ role: String,
                                  _ position: (ID) -> SIMD2<Double>?) throws -> SIMD2<Double> {
             guard let p = position(id) else {
                 throw ModelError(.danglingReference, "\(role) point #\(id) does not exist")
@@ -123,8 +134,13 @@ extension CAD {
         public var isConstruction: Bool
         public var xdata: [String: JSONValue]
 
-        public init(curve: Curve, layer: ID, color: Color = .byLayer, linetype: ID? = nil,
-                    lineweight: Double? = nil, isVisible: Bool = true, isConstruction: Bool = false,
+        public init(curve: Curve,
+                    layer: ID,
+                    color: Color = .byLayer,
+                    linetype: ID? = nil,
+                    lineweight: Double? = nil,
+                    isVisible: Bool = true,
+                    isConstruction: Bool = false,
                     xdata: [String: JSONValue] = [:]) {
             self.curve = curve
             self.layer = layer

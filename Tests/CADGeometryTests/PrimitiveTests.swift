@@ -62,8 +62,10 @@ final class PrimitiveTests: XCTestCase {
         let a = CAD.Primitive.arc(center: [0, 0], radius: 1, startAngle: 0, sweep: .pi / 2)
         XCTAssertEqual(a.length, .pi / 2, accuracy: acc)
         let b = a.bounds
-        XCTAssertEqual(b.min.x, 0, accuracy: acc); XCTAssertEqual(b.min.y, 0, accuracy: acc)
-        XCTAssertEqual(b.max.x, 1, accuracy: acc); XCTAssertEqual(b.max.y, 1, accuracy: acc)
+        XCTAssertEqual(b.min.x, 0, accuracy: acc)
+        XCTAssertEqual(b.min.y, 0, accuracy: acc)
+        XCTAssertEqual(b.max.x, 1, accuracy: acc)
+        XCTAssertEqual(b.max.y, 1, accuracy: acc)
         let n = a.nearest(to: [2, 2])
         XCTAssertEqual(n.parameter, 0.5, accuracy: acc)
         assertPoint(n.point, 0.5.squareRoot(), 0.5.squareRoot())
@@ -91,8 +93,10 @@ final class PrimitiveTests: XCTestCase {
     func testThreeQuarterArcBoundsIncludeExtremes() {
         let a = CAD.Primitive.arc(center: [0, 0], radius: 1, startAngle: 0, sweep: 1.5 * .pi)
         let b = a.bounds
-        XCTAssertEqual(b.min.x, -1, accuracy: acc); XCTAssertEqual(b.min.y, -1, accuracy: acc)
-        XCTAssertEqual(b.max.x, 1, accuracy: acc); XCTAssertEqual(b.max.y, 1, accuracy: acc)
+        XCTAssertEqual(b.min.x, -1, accuracy: acc)
+        XCTAssertEqual(b.min.y, -1, accuracy: acc)
+        XCTAssertEqual(b.max.x, 1, accuracy: acc)
+        XCTAssertEqual(b.max.y, 1, accuracy: acc)
     }
 
     func testArcCrossingZeroAngle() {

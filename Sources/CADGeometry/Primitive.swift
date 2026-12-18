@@ -25,7 +25,9 @@ extension CAD {
             Bounds(min: pointwiseMin(min, other.min), max: pointwiseMax(max, other.max))
         }
 
-        public var size: SIMD2<Double> { max - min }
+        public var size: SIMD2<Double> {
+            max - min
+        }
 
         public func contains(_ p: SIMD2<Double>, tolerance: Double = 0) -> Bool {
             p.x >= min.x - tolerance && p.x <= max.x + tolerance
@@ -63,7 +65,9 @@ extension CAD {
             case let .point(p):
                 return Bounds(p)
             case let .line(s, e):
-                var b = Bounds(s); b.include(e); return b
+                var b = Bounds(s)
+                b.include(e)
+                return b
             case let .circle(c, r):
                 return Bounds(min: c - SIMD2(r, r), max: c + SIMD2(r, r))
             case let .arc(c, r, startAngle, sweep):
@@ -101,7 +105,9 @@ extension CAD {
                 let d = e - s
                 let len2 = d.lengthSquared
                 var t = 0.0
-                if len2 > 0 { t = Swift.min(Swift.max((p - s).dot(d) / len2, 0), 1) }
+                if len2 > 0 {
+                    t = Swift.min(Swift.max((p - s).dot(d) / len2, 0), 1)
+                }
                 let q = s + d * t
                 return NearestPoint(point: q, parameter: t, distance: p.distance(to: q))
 
@@ -112,7 +118,8 @@ extension CAD {
                     return NearestPoint(point: c + SIMD2(r, 0), parameter: 0, distance: r)
                 }
                 let q = c + n * r
-                return NearestPoint(point: q, parameter: CAD.normalizedAngle(d.angle) / (2 * Double.pi),
+                return NearestPoint(point: q,
+                                    parameter: CAD.normalizedAngle(d.angle) / (2 * Double.pi),
                                     distance: p.distance(to: q))
 
             case let .arc(c, r, a, sweep):

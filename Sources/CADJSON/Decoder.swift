@@ -16,10 +16,14 @@ struct ObjectReader {
         self.path = path
     }
 
-    func child(_ key: String) -> String { path.isEmpty ? key : path + "." + key }
+    func child(_ key: String) -> String {
+        path.isEmpty ? key : path + "." + key
+    }
 
     mutating func take(_ key: String) -> JSONNode? {
-        guard let m = members.first(where: { $0.key == key }) else { return nil }
+        guard let m = members.first(where: { $0.key == key }) else {
+            return nil
+        }
         used.insert(key)
         return m.value
     }
@@ -32,7 +36,9 @@ struct ObjectReader {
     }
 
     mutating func optional<T>(_ key: String, _ parse: (JSONNode, String) throws -> T) throws -> T? {
-        guard let n = take(key) else { return nil }
+        guard let n = take(key) else {
+            return nil
+        }
         return try parse(n, child(key))
     }
 
@@ -57,32 +63,44 @@ func wrongType(_ expected: String, _ path: String) -> CAD.JSONError {
 }
 
 func readID(_ n: JSONNode, _ path: String) throws -> CAD.ID {
-    guard case .number(let s) = n, let v = CAD.ID(s) else { throw wrongType("a whole number", path) }
+    guard case .number(let s) = n, let v = CAD.ID(s) else {
+        throw wrongType("a whole number", path)
+    }
     return v
 }
 
 func readInt(_ n: JSONNode, _ path: String) throws -> Int {
-    guard case .number(let s) = n, let v = Int(s) else { throw wrongType("a whole number", path) }
+    guard case .number(let s) = n, let v = Int(s) else {
+        throw wrongType("a whole number", path)
+    }
     return v
 }
 
 func readDouble(_ n: JSONNode, _ path: String) throws -> Double {
-    guard case .number(let s) = n, let v = Double(s), v.isFinite else { throw wrongType("a number", path) }
+    guard case .number(let s) = n, let v = Double(s), v.isFinite else {
+        throw wrongType("a number", path)
+    }
     return v
 }
 
 func readBool(_ n: JSONNode, _ path: String) throws -> Bool {
-    guard case .bool(let b) = n else { throw wrongType("true or false", path) }
+    guard case .bool(let b) = n else {
+        throw wrongType("true or false", path)
+    }
     return b
 }
 
 func readString(_ n: JSONNode, _ path: String) throws -> String {
-    guard case .string(let s) = n else { throw wrongType("a string", path) }
+    guard case .string(let s) = n else {
+        throw wrongType("a string", path)
+    }
     return s
 }
 
 func readArray(_ n: JSONNode, _ path: String) throws -> [JSONNode] {
-    guard case .array(let a) = n else { throw wrongType("a list", path) }
+    guard case .array(let a) = n else {
+        throw wrongType("a list", path)
+    }
     return a
 }
 
@@ -92,7 +110,9 @@ func readIDList(_ n: JSONNode, _ path: String) throws -> [CAD.ID] {
 
 func readPoint(_ n: JSONNode, _ path: String) throws -> SIMD2<Double> {
     let a = try readArray(n, path)
-    guard a.count == 2 else { throw wrongType("a pair [x, y]", path) }
+    guard a.count == 2 else {
+        throw wrongType("a pair [x, y]", path)
+    }
     return SIMD2(try readDouble(a[0], path + "[0]"), try readDouble(a[1], path + "[1]"))
 }
 
@@ -101,21 +121,29 @@ func toValue(_ n: JSONNode, _ path: String) throws -> JSONValue {
     case .null: return .null
     case .bool(let b): return .bool(b)
     case .number(let s):
-        guard let d = Double(s), d.isFinite else { throw wrongType("a finite number", path) }
+        guard let d = Double(s), d.isFinite else {
+            throw wrongType("a finite number", path)
+        }
         return .number(d)
     case .string(let s): return .string(s)
     case .array(let items):
         return .array(try items.enumerated().map { try toValue($1, path + "[\($0)]") })
     case .object(let members):
         var dict: [String: JSONValue] = [:]
-        for m in members { dict[m.key] = try toValue(m.value, path + "." + m.key) }
+        for m in members {
+            dict[m.key] = try toValue(m.value, path + "." + m.key)
+        }
         return .object(dict)
     }
 }
 
 func readValueObject(_ n: JSONNode, _ path: String) throws -> [String: JSONValue] {
-    guard case .object = n else { throw wrongType("an object", path) }
-    guard case .object(let dict) = try toValue(n, path) else { throw wrongType("an object", path) }
+    guard case .object = n else {
+        throw wrongType("an object", path)
+    }
+    guard case .object(let dict) = try toValue(n, path) else {
+        throw wrongType("an object", path)
+    }
     return dict
 }
 
@@ -127,8 +155,12 @@ func readColor(_ n: JSONNode, _ path: String) throws -> CAD.Color {
         }
         return .index(i)
     case .string(let s):
-        if s == "byLayer" { return .byLayer }
-        if s == "byBlock" { return .byBlock }
+        if s == "byLayer" {
+            return .byLayer
+        }
+        if s == "byBlock" {
+            return .byBlock
+        }
         let digits = Array(s.utf8)
         if digits.count == 7, digits[0] == UInt8(ascii: "#"),
            let r = UInt8(String(s.dropFirst().prefix(2)), radix: 16),
@@ -136,7 +168,9 @@ func readColor(_ n: JSONNode, _ path: String) throws -> CAD.Color {
            let b = UInt8(String(s.dropFirst(5).prefix(2)), radix: 16) {
             return .trueColor(red: r, green: g, blue: b)
         }
-        throw CAD.JSONError(.invalidValue, "colour must be \"byLayer\", \"byBlock\", an index or \"#RRGGBB\"", path: path)
+        throw CAD.JSONError(.invalidValue,
+                            "colour must be \"byLayer\", \"byBlock\", an index or \"#RRGGBB\"",
+                            path: path)
     default:
         throw wrongType("a colour", path)
     }
@@ -187,8 +221,10 @@ enum DocumentDecoder {
                 path: "schemaVersion", fileSchemaVersion: version)
         }
         if version < 1 {
-            throw CAD.JSONError(.unsupportedSchema, "schema version \(version) is not supported",
-                                path: "schemaVersion", fileSchemaVersion: version)
+            throw CAD.JSONError(.unsupportedSchema,
+                                "schema version \(version) is not supported",
+                                path: "schemaVersion",
+                                fileSchemaVersion: version)
         }
         if version < CAD.currentSchemaVersion {
             tree = try Migrations.migrate(tree, from: version)
@@ -215,12 +251,17 @@ enum DocumentDecoder {
             }
             tolerances = CAD.Tolerances(join: join, curve: curve, angle: angle)
             let extra = try t.remaining()
-            if !extra.isEmpty { unknown.sections["tolerances"] = extra }
+            if !extra.isEmpty {
+                unknown.sections["tolerances"] = extra
+            }
         }
         let libraryVersion: String = try root.optional("libraryVersion", readString) ?? "unknown"
         let appVersion: String? = try root.optional("appVersion", readString)
-        let header = CAD.Header(schemaVersion: version, units: units, tolerances: tolerances,
-                                appVersion: appVersion, libraryVersion: libraryVersion)
+        let header = CAD.Header(schemaVersion: version,
+                                units: units,
+                                tolerances: tolerances,
+                                appVersion: appVersion,
+                                libraryVersion: libraryVersion)
 
         // tables
         var layers: [CAD.ID: CAD.Layer] = [:]
@@ -240,10 +281,17 @@ enum DocumentDecoder {
             let hidden: Bool = try o.optional("hidden", readBool) ?? false
             let frozen: Bool = try o.optional("frozen", readBool) ?? false
             let locked: Bool = try o.optional("locked", readBool) ?? false
-            layers[id] = CAD.Layer(name: name, color: color, linetype: linetype, lineweight: lineweight,
-                                   isHidden: hidden, isFrozen: frozen, isLocked: locked)
+            layers[id] = CAD.Layer(name: name,
+                                   color: color,
+                                   linetype: linetype,
+                                   lineweight: lineweight,
+                                   isHidden: hidden,
+                                   isFrozen: frozen,
+                                   isLocked: locked)
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["layers/\(id)"] = extra }
+            if !extra.isEmpty {
+                unknown.records["layers/\(id)"] = extra
+            }
         }
         for (i, node) in try tables.array("linetypes").enumerated() {
             var o = try ObjectReader(node, path: "tables.linetypes[\(i)]")
@@ -259,10 +307,14 @@ enum DocumentDecoder {
             let details: String = try o.optional("details", readString) ?? ""
             linetypes[id] = CAD.Linetype(name: name, pattern: pattern, details: details)
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["linetypes/\(id)"] = extra }
+            if !extra.isEmpty {
+                unknown.records["linetypes/\(id)"] = extra
+            }
         }
         let tablesExtra = try tables.remaining()
-        if !tablesExtra.isEmpty { unknown.sections["tables"] = tablesExtra }
+        if !tablesExtra.isEmpty {
+            unknown.sections["tables"] = tablesExtra
+        }
         guard let zero = layers.first(where: { $0.value.name == "0" })?.key else {
             throw CAD.JSONError(.invalidDocument, "layer 0 is missing", path: "tables.layers")
         }
@@ -279,7 +331,9 @@ enum DocumentDecoder {
             let expression: String = try o.required("expression", readString)
             parameterList.append(CAD.Parameter(name: name, unit: unit, expression: expression))
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["parameters/" + name.lowercased()] = extra }
+            if !extra.isEmpty {
+                unknown.records["parameters/" + name.lowercased()] = extra
+            }
         }
 
         // model space
@@ -294,17 +348,23 @@ enum DocumentDecoder {
             var o = try ObjectReader(node, path: "modelSpace.points[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
-            guard points[id] == nil else { throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path) }
+            guard points[id] == nil else {
+                throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path)
+            }
             points[id] = CAD.Point(try o.required("p", readPoint))
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["points/\(id)"] = extra }
+            if !extra.isEmpty {
+                unknown.records["points/\(id)"] = extra
+            }
         }
 
         for (i, node) in try space.array("entities").enumerated() {
             var o = try ObjectReader(node, path: "modelSpace.entities[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
-            guard entities[id] == nil else { throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path) }
+            guard entities[id] == nil else {
+                throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path)
+            }
             let type: String = try o.required("type", readString)
             var isRaw = false
             let curve: CAD.Curve
@@ -316,8 +376,10 @@ enum DocumentDecoder {
             case "circle":
                 curve = .circle(center: try o.required("center", readID), radius: try o.required("radius", readDouble))
             case "arc":
-                curve = .arc(center: try o.required("center", readID), start: try o.required("start", readID),
-                             end: try o.required("end", readID), ccw: try o.required("ccw", readBool))
+                curve = .arc(center: try o.required("center", readID),
+                             start: try o.required("start", readID),
+                             end: try o.required("end", readID),
+                             ccw: try o.required("ccw", readBool))
             default:
                 isRaw = true
                 curve = .raw(CAD.RawRecord(type: type))      // data is filled in below, after the common keys
@@ -336,8 +398,13 @@ enum DocumentDecoder {
             } else if !extra.isEmpty {
                 unknown.records["entities/\(id)"] = extra
             }
-            entities[id] = CAD.Entity(curve: finalCurve, layer: layer, color: color, linetype: linetype,
-                                      lineweight: lineweight, isVisible: visible, isConstruction: construction,
+            entities[id] = CAD.Entity(curve: finalCurve,
+                                      layer: layer,
+                                      color: color,
+                                      linetype: linetype,
+                                      lineweight: lineweight,
+                                      isVisible: visible,
+                                      isConstruction: construction,
                                       xdata: xdata)
         }
 
@@ -345,12 +412,16 @@ enum DocumentDecoder {
             var o = try ObjectReader(node, path: "modelSpace.paths[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
-            guard paths[id] == nil else { throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path) }
+            guard paths[id] == nil else {
+                throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path)
+            }
             let segments: [CAD.ID] = try o.required("segments", readIDList)
             let closed: Bool = try o.required("closed", readBool)
             paths[id] = CAD.Path(segments: segments, isClosed: closed)
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["paths/\(id)"] = extra }
+            if !extra.isEmpty {
+                unknown.records["paths/\(id)"] = extra
+            }
         }
 
         for (i, node) in try space.array("constraints").enumerated() {
@@ -373,29 +444,44 @@ enum DocumentDecoder {
                 let expression: String? = try o.optional("expression", readString)
                 let driving: Bool = try o.optional("driving", readBool) ?? true
                 let label: SIMD2<Double> = try o.optional("label", readPoint) ?? .zero
-                dimension = CAD.Constraint.Dimension(value: value, expression: expression,
-                                                     isDriving: driving, labelPosition: label)
+                dimension = CAD.Constraint.Dimension(value: value,
+                                                     expression: expression,
+                                                     isDriving: driving,
+                                                     labelPosition: label)
             }
             constraints[id] = CAD.Constraint(kind, refs: refs, dimension: dimension)
             let extra = try o.remaining()
-            if !extra.isEmpty { unknown.records["constraints/\(id)"] = extra }
+            if !extra.isEmpty {
+                unknown.records["constraints/\(id)"] = extra
+            }
         }
         let spaceExtra = try space.remaining()
-        if !spaceExtra.isEmpty { unknown.sections["modelSpace"] = spaceExtra }
+        if !spaceExtra.isEmpty {
+            unknown.sections["modelSpace"] = spaceExtra
+        }
 
         // extensions
         var extensions: [String: [String: JSONValue]] = [:]
         if let node = root.take("extensions") {
-            guard case .object(let members) = node else { throw wrongType("an object", "extensions") }
-            for m in members { extensions[m.key] = try readValueObject(m.value, "extensions." + m.key) }
+            guard case .object(let members) = node else {
+                throw wrongType("an object", "extensions")
+            }
+            for m in members {
+                extensions[m.key] = try readValueObject(m.value, "extensions." + m.key)
+            }
         }
 
         let rootExtra = try root.remaining()
-        if !rootExtra.isEmpty { unknown.sections["root"] = rootExtra }
+        if !rootExtra.isEmpty {
+            unknown.sections["root"] = rootExtra
+        }
 
         let parameters: CAD.ParameterTable
-        do { parameters = try CAD.ParameterTable(parameterList) }
-        catch let e as CAD.ModelError { throw CAD.JSONError(.invalidDocument, e.description, path: "parameters") }
+        do {
+            parameters = try CAD.ParameterTable(parameterList)
+        } catch let e as CAD.ModelError {
+            throw CAD.JSONError(.invalidDocument, e.description, path: "parameters")
+        }
 
         let document = CAD.Document(
             header: header,

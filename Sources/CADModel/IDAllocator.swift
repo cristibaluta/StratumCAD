@@ -9,29 +9,41 @@ public struct IDAllocator: Sendable, Equatable, Codable {
     /// The next ID that `allocate()` will return.
     public private(set) var nextID: CAD.ID
 
-    public init() { nextID = Self.firstID }
+    public init() {
+        nextID = Self.firstID
+    }
 
     /// Restores a saved counter. Returns nil for 0, which is not a valid next ID.
     public init?(nextID: CAD.ID) {
-        guard nextID >= Self.firstID else { return nil }
+        guard nextID >= Self.firstID else {
+            return nil
+        }
         self.nextID = nextID
     }
 
     public mutating func allocate() -> CAD.ID {
         precondition(nextID < CAD.ID.max, "ID space exhausted")
-        defer { nextID += 1 }
+        defer {
+            nextID += 1
+        }
         return nextID
     }
 
     /// Marks an ID that came from outside (a loaded file, an import) as used,
     /// so it can never be handed out again.
     public mutating func reserve(_ id: CAD.ID) {
-        guard id >= Self.firstID, id < CAD.ID.max else { return }
-        if id >= nextID { nextID = id + 1 }
+        guard id >= Self.firstID, id < CAD.ID.max else {
+            return
+        }
+        if id >= nextID {
+            nextID = id + 1
+        }
     }
 
     /// True when `id` has been handed out (or reserved) at some point. Says nothing about whether it still exists.
-    public func hasIssued(_ id: CAD.ID) -> Bool { id >= Self.firstID && id < nextID }
+    public func hasIssued(_ id: CAD.ID) -> Bool {
+        id >= Self.firstID && id < nextID
+    }
 
     // MARK: Codable (validates on load)
 

@@ -18,8 +18,11 @@ struct LineCommand: CADCommand {
             name: "LINE", aliases: ["L"], summary: "Draw straight line segments",
             arguments: [
                 .init(name: "first", prompt: "Specify first point:", kind: .point),
-                .init(name: "next", prompt: "Specify next point or [Close]:", kind: .point,
-                      isRequired: true, repeats: true,
+                .init(name: "next",
+                      prompt: "Specify next point or [Close]:",
+                      kind: .point,
+                      isRequired: true,
+                      repeats: true,
                       options: [.init(keyword: "C", label: "Close")])
             ])
     }
@@ -40,8 +43,12 @@ struct LineCommand: CADCommand {
         }
 
         var segments: [(CAD.ID, CAD.ID)] = []
-        for i in 0..<(pointIDs.count - 1) { segments.append((pointIDs[i], pointIDs[i + 1])) }
-        if input.closes { segments.append((pointIDs[pointIDs.count - 1], pointIDs[0])) }
+        for i in 0..<(pointIDs.count - 1) {
+            segments.append((pointIDs[i], pointIDs[i + 1]))
+        }
+        if input.closes {
+            segments.append((pointIDs[pointIDs.count - 1], pointIDs[0]))
+        }
 
         let layer = tx.document.tables.layerZeroID
         var created: [CAD.ID] = []
@@ -75,7 +82,8 @@ struct LineCommand: CADCommand {
                 break
             }
             let p = try cursor.point(points.isEmpty ? "first point" : "next point",
-                                     base: points.last?.position, in: document)
+                                     base: points.last?.position,
+                                     in: document)
             if let last = points.last,
                tolerances.coincide(last.position, p.position) || (p.pointID != nil && p.pointID == last.pointID) {
                 throw cursor.error("this point is the same as the one before it, so the line would have zero length",

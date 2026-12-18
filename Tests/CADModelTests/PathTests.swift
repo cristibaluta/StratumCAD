@@ -64,7 +64,12 @@ final class PathTests: XCTestCase {
         let c = doc.addPoint([50, 50])
         let circle = try doc.addEntity(.circle(center: c, radius: 5))
         func code(_ body: () throws -> Void) -> CAD.ModelError.Code? {
-            do { try body(); return nil } catch { return (error as? CAD.ModelError)?.code }
+            do {
+                try body()
+                return nil
+            } catch {
+                return (error as? CAD.ModelError)?.code
+            }
         }
         XCTAssertEqual(code { try doc.addPath(segments: [], isClosed: false) }, .invalidPath)
         XCTAssertEqual(code { try doc.addPath(segments: [l[0], 999], isClosed: false) }, .danglingReference)

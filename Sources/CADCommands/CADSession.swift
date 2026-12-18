@@ -26,7 +26,9 @@ public struct CommandResult: Sendable {
     public var messages: [CommandMessage]
     public var createdIDs: [CAD.ID]
 
-    public var errorMessage: CommandMessage? { messages.first { $0.severity == .error } }
+    public var errorMessage: CommandMessage? {
+        messages.first { $0.severity == .error }
+    }
 }
 
 /// The shapes a command would make, without changing the document.
@@ -69,13 +71,25 @@ public actor CADSession {
     // MARK: reading
 
     /// An immutable copy of the document, for drawing and queries.
-    public func snapshot() async -> CAD.Snapshot { await store.snapshot() }
+    public func snapshot() async -> CAD.Snapshot {
+        await store.snapshot()
+    }
 
     /// Change notices, one per new revision.
-    public func notices() async -> AsyncStream<CAD.CommitInfo> { await store.notices() }
+    public func notices() async -> AsyncStream<CAD.CommitInfo> {
+        await store.notices()
+    }
 
-    public var canUndo: Bool { get async { await store.canUndo } }
-    public var canRedo: Bool { get async { await store.canRedo } }
+    public var canUndo: Bool {
+        get async {
+            await store.canUndo
+        }
+    }
+    public var canRedo: Bool {
+        get async {
+            await store.canRedo
+        }
+    }
 
     /// Ordered arguments, prompts and options of a command, found by name or alias.
     public nonisolated func spec(for name: String) -> CommandSpec? {
@@ -95,8 +109,11 @@ public actor CADSession {
     public func execute(_ input: String) async -> CommandResult {
         let units = await store.snapshot().document.header.units
         let prepared: (command: any CADCommand, invocation: Invocation)
-        do { prepared = try prepare(input, units: units) }
-        catch { return await failed(error) }
+        do {
+            prepared = try prepare(input, units: units)
+        } catch {
+            return await failed(error)
+        }
 
         switch prepared.command.action {
         case .undo: return await undo()
@@ -125,11 +142,17 @@ public actor CADSession {
     public func undo() async -> CommandResult {
         do {
             guard let info = try await store.undo() else {
-                return CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
-                                     messages: [CommandMessage(.warning, "Nothing to undo")], createdIDs: [])
+                return CommandResult(succeeded: false,
+                                     revision: await store.currentRevision,
+                                     changes: CAD.ChangeSet(),
+                                     messages: [CommandMessage(.warning, "Nothing to undo")],
+                                     createdIDs: [])
             }
-            return CommandResult(succeeded: true, revision: info.revision, changes: info.changes,
-                                 messages: [CommandMessage(.info, info.label)], createdIDs: [])
+            return CommandResult(succeeded: true,
+                                 revision: info.revision,
+                                 changes: info.changes,
+                                 messages: [CommandMessage(.info, info.label)],
+                                 createdIDs: [])
         } catch {
             return await failed(error)
         }
@@ -139,11 +162,17 @@ public actor CADSession {
     public func redo() async -> CommandResult {
         do {
             guard let info = try await store.redo() else {
-                return CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
-                                     messages: [CommandMessage(.warning, "Nothing to redo")], createdIDs: [])
+                return CommandResult(succeeded: false,
+                                     revision: await store.currentRevision,
+                                     changes: CAD.ChangeSet(),
+                                     messages: [CommandMessage(.warning, "Nothing to redo")],
+                                     createdIDs: [])
             }
-            return CommandResult(succeeded: true, revision: info.revision, changes: info.changes,
-                                 messages: [CommandMessage(.info, info.label)], createdIDs: [])
+            return CommandResult(succeeded: true,
+                                 revision: info.revision,
+                                 changes: info.changes,
+                                 messages: [CommandMessage(.info, info.label)],
+                                 createdIDs: [])
         } catch {
             return await failed(error)
         }
@@ -175,7 +204,8 @@ public actor CADSession {
     /// While the user moves the mouse, the app calls it with the cursor point as the last argument.
     /// The geometry and IDs are the same as `execute` would then produce.
     /// `pixelSize` (model units per pixel) and `origin` are passed on to the render batch in the result.
-    public func preview(_ input: String, pixelSize: Double = 1,
+    public func preview(_ input: String,
+                        pixelSize: Double = 1,
                         origin: SIMD2<Double> = .zero) async -> PreviewResult {
         let units = await store.snapshot().document.header.units
         do {
@@ -193,19 +223,27 @@ public actor CADSession {
             for id in dry.changes.changedEntityIDs.sorted() {
                 guard let e = document.modelSpace.entities[id],
                       let primitive = e.curve.primitive(position: { document.position(of: $0) }) else { continue }
-                shapes.append(PreviewShape(entity: id, layer: e.layer, isConstruction: e.isConstruction,
+                shapes.append(PreviewShape(entity: id,
+                                           layer: e.layer,
+                                           isConstruction: e.isConstruction,
                                            primitive: primitive))
             }
-            let batch = CAD.RenderBatch(document: document, pixelSize: pixelSize, origin: origin,
+            let batch = CAD.RenderBatch(document: document,
+                                        pixelSize: pixelSize,
+                                        origin: origin,
                                         entities: dry.changes.changedEntityIDs)
-            return PreviewResult(succeeded: true, shapes: shapes, batch: batch,
+            return PreviewResult(succeeded: true,
+                                 shapes: shapes,
+                                 batch: batch,
                                  removedEntities: dry.changes.removedEntityIDs,
                                  changes: dry.changes,
                                  messages: dry.value.messages.map { CommandMessage(.info, $0) })
         } catch {
-            return PreviewResult(succeeded: false, shapes: [],
+            return PreviewResult(succeeded: false,
+                                 shapes: [],
                                  batch: CAD.RenderBatch(origin: origin, pixelSize: pixelSize),
-                                 removedEntities: [], changes: CAD.ChangeSet(),
+                                 removedEntities: [],
+                                 changes: CAD.ChangeSet(),
                                  messages: [Self.message(for: error)])
         }
     }
@@ -235,7 +273,10 @@ public actor CADSession {
     }
 
     private func failed(_ error: Error) async -> CommandResult {
-        CommandResult(succeeded: false, revision: await store.currentRevision, changes: CAD.ChangeSet(),
-                      messages: [Self.message(for: error)], createdIDs: [])
+        CommandResult(succeeded: false,
+                      revision: await store.currentRevision,
+                      changes: CAD.ChangeSet(),
+                      messages: [Self.message(for: error)],
+                      createdIDs: [])
     }
 }

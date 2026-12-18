@@ -3,7 +3,12 @@ import XCTest
 
 final class ConstraintParameterTests: XCTestCase {
     func code(_ body: () throws -> Void) -> CAD.ModelError.Code? {
-        do { try body(); return nil } catch { return (error as? CAD.ModelError)?.code }
+        do {
+            try body()
+            return nil
+        } catch {
+            return (error as? CAD.ModelError)?.code
+        }
     }
 
     func lineDoc() throws -> (doc: CAD.Document, line: CAD.ID, a: CAD.ID, b: CAD.ID) {
@@ -22,7 +27,9 @@ final class ConstraintParameterTests: XCTestCase {
 
     func testDistanceDimensionStoredAndReadBack() throws {
         var (doc, _, a, b) = try lineDoc()
-        let dim = CAD.Constraint.Dimension(value: 100, expression: "stock_w / 3", isDriving: false,
+        let dim = CAD.Constraint.Dimension(value: 100,
+                                           expression: "stock_w / 3",
+                                           isDriving: false,
                                            labelPosition: [50, 10])
         let id = try doc.addConstraint(CAD.Constraint(.distance, refs: [a, b], dimension: dim))
         let back = try XCTUnwrap(doc.modelSpace.constraints[id])
@@ -44,17 +51,23 @@ final class ConstraintParameterTests: XCTestCase {
         XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.coincident, refs: [a])) }, .invalidConstraint)
         XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.coincident, refs: [a, a])) }, .invalidConstraint)
         XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.distance, refs: [a, b])) }, .invalidConstraint)   // no value
-        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.horizontal, refs: [line],
-                            dimension: .init(value: 1))) }, .invalidConstraint)                                    // value on non-dimension
-        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.radius, refs: [line], dimension: .init(value: -3))) }, .invalidValue)
-        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.distance, refs: [a, b], dimension: .init(value: .nan))) }, .invalidValue)
-        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.distance, refs: [a, b], dimension: .init(value: 1, expression: "  "))) }, .invalidValue)
+        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.horizontal, refs: [line], dimension: .init(value: 1))) },
+                       .invalidConstraint)   // value on non-dimension
+        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.radius, refs: [line], dimension: .init(value: -3))) },
+                       .invalidValue)
+        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.distance, refs: [a, b], dimension: .init(value: .nan))) },
+                       .invalidValue)
+        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.distance,
+                                                                   refs: [a, b],
+                                                                   dimension: .init(value: 1, expression: "  "))) },
+                       .invalidValue)
         XCTAssertEqual(doc.modelSpace.constraints.count, 0)
     }
 
     func testDanglingConstraintReference() throws {
         var (doc, line, _, _) = try lineDoc()
-        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.parallel, refs: [line, 4242])) }, .danglingReference)
+        XCTAssertEqual(code { try doc.addConstraint(CAD.Constraint(.parallel, refs: [line, 4242])) },
+                       .danglingReference)
     }
 
     // 1.7

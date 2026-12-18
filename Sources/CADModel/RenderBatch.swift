@@ -46,7 +46,9 @@ extension CAD {
         /// Visible entities that this version cannot draw yet.
         public var undrawn: [ID]
 
-        public var isEmpty: Bool { runs.isEmpty && points.isEmpty }
+        public var isEmpty: Bool {
+            runs.isEmpty && points.isEmpty
+        }
 
         public init(origin: SIMD2<Double> = .zero, pixelSize: Double = 1) {
             self.origin = origin
@@ -69,8 +71,11 @@ extension CAD {
         ///     (see `ChangeSet.entitiesToRebuild(in:)`). Nil draws every entity.
         ///
         /// Hidden entities and entities on hidden or frozen layers are not drawn.
-        public init(document: Document, visible: Bounds? = nil, pixelSize: Double = 1,
-                    origin: SIMD2<Double> = .zero, entities: Set<ID>? = nil) {
+        public init(document: Document,
+                    visible: Bounds? = nil,
+                    pixelSize: Double = 1,
+                    origin: SIMD2<Double> = .zero,
+                    entities: Set<ID>? = nil) {
             self.init(origin: origin, pixelSize: pixelSize)
 
             func local(_ p: SIMD2<Double>) -> SIMD2<Float> {
@@ -83,7 +88,9 @@ extension CAD {
             for id in ids {
                 guard let entity = space.entities[id],
                       let layer = document.tables.layers[entity.layer] else { continue }
-                guard entity.isVisible, !layer.isHidden, !layer.isFrozen else { continue }
+                guard entity.isVisible, !layer.isHidden, !layer.isFrozen else {
+                    continue
+                }
                 guard let shape = entity.curve.primitive(position: { document.position(of: $0) }) else {
                     undrawn.append(id)
                     continue
@@ -105,7 +112,9 @@ extension CAD {
                     let from = indices.count
                     indices.append(first)
                     indices.append(first + 1)
-                    runs.append(Run(entity: id, layer: entity.layer, color: color,
+                    runs.append(Run(entity: id,
+                                    layer: entity.layer,
+                                    color: color,
                                     linetype: entity.linetype ?? layer.linetype,
                                     lineweight: entity.lineweight ?? layer.lineweight,
                                     isConstruction: entity.isConstruction,
@@ -120,9 +129,14 @@ extension CAD {
 
 extension CAD.Snapshot {
     /// Vertices, indices and per-entity runs for a GPU canvas. See `CAD.RenderBatch`.
-    public func renderBatch(visible: CAD.Bounds? = nil, pixelSize: Double = 1,
-                            origin: SIMD2<Double> = .zero, entities: Set<CAD.ID>? = nil) -> CAD.RenderBatch {
-        CAD.RenderBatch(document: document, visible: visible, pixelSize: pixelSize, origin: origin,
+    public func renderBatch(visible: CAD.Bounds? = nil,
+                            pixelSize: Double = 1,
+                            origin: SIMD2<Double> = .zero,
+                            entities: Set<CAD.ID>? = nil) -> CAD.RenderBatch {
+        CAD.RenderBatch(document: document,
+                        visible: visible,
+                        pixelSize: pixelSize,
+                        origin: origin,
                         entities: entities)
     }
 }
@@ -133,12 +147,20 @@ extension CAD.ChangeSet {
     /// rebuilds everything. Pass the result as `entities:` to `renderBatch`. Entities in
     /// `removedEntityIDs` must be dropped from the app's buffers.
     public func entitiesToRebuild(in document: CAD.Document) -> Set<CAD.ID> {
-        if isFullReload { return Set(document.modelSpace.entities.keys) }
+        if isFullReload {
+            return Set(document.modelSpace.entities.keys)
+        }
         var out = changedEntityIDs
         var layers = Set<CAD.ID>()
-        for r in added.union(modified) { if case let .layer(id) = r { layers.insert(id) } }
+        for r in added.union(modified) {
+            if case let .layer(id) = r {
+                layers.insert(id)
+            }
+        }
         if !layers.isEmpty {
-            for (id, e) in document.modelSpace.entities where layers.contains(e.layer) { out.insert(id) }
+            for (id, e) in document.modelSpace.entities where layers.contains(e.layer) {
+                out.insert(id)
+            }
         }
         return out.filter { document.modelSpace.entities[$0] != nil }
     }

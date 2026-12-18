@@ -25,7 +25,8 @@ final class IDAllocatorTests: XCTestCase {
 
     func testCopyKeepsCounterAndCopiesAreIndependent() {
         var original = IDAllocator()
-        _ = original.allocate(); _ = original.allocate()
+        _ = original.allocate()
+        _ = original.allocate()
         var copy = original
         XCTAssertEqual(copy.nextID, 3)
         XCTAssertEqual(copy.allocate(), 3)
@@ -57,7 +58,9 @@ final class IDAllocatorTests: XCTestCase {
 
     func testCodableRoundTrip() throws {
         var a = IDAllocator()
-        for _ in 0..<41 { _ = a.allocate() }
+        for _ in 0..<41 {
+            _ = a.allocate()
+        }
         let data = try JSONEncoder().encode(a)
         var b = try JSONDecoder().decode(IDAllocator.self, from: data)
         XCTAssertEqual(a, b)

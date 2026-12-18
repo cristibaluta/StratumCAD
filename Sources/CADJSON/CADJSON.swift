@@ -28,11 +28,15 @@ extension CAD {
         public static func verifyRoundTrip(_ document: Document) throws {
             let first = try encode(document)
             let second = try encode(try decode(first))
-            guard first != second else { return }
+            guard first != second else {
+                return
+            }
             let a = first.split(separator: "\n", omittingEmptySubsequences: false)
             let b = second.split(separator: "\n", omittingEmptySubsequences: false)
             var line = 0
-            while line < a.count, line < b.count, a[line] == b[line] { line += 1 }
+            while line < a.count, line < b.count, a[line] == b[line] {
+                line += 1
+            }
             throw JSONError(.invalidDocument, "round trip changed the file at line \(line + 1)")
         }
     }

@@ -49,8 +49,12 @@ extension CAD {
 
         /// Assembles a document from loaded parts. Every ID in use is reserved, so the counter
         /// can never hand out an ID that is already taken. Call `validate()` on the result.
-        public init(header: Header, tables: Tables, parameters: ParameterTable, modelSpace: ModelSpace,
-                    extensions: [String: [String: JSONValue]] = [:], nextID: ID,
+        public init(header: Header,
+                    tables: Tables,
+                    parameters: ParameterTable,
+                    modelSpace: ModelSpace,
+                    extensions: [String: [String: JSONValue]] = [:],
+                    nextID: ID,
                     unknown: UnknownData = UnknownData()) {
             var ids = IDAllocator(nextID: Swift.max(nextID, 1)) ?? IDAllocator()
             tables.layers.keys.forEach { ids.reserve($0) }
@@ -68,7 +72,9 @@ extension CAD {
             self.unknown = unknown
         }
 
-        public func position(of point: ID) -> SIMD2<Double>? { modelSpace.points[point]?.position }
+        public func position(of point: ID) -> SIMD2<Double>? {
+            modelSpace.points[point]?.position
+        }
 
         // MARK: Tables
 
@@ -156,7 +162,9 @@ extension CAD {
             var seen: [ID: String] = [:]
             func register(_ id: ID, _ kind: String) {
                 if id == 0 || id >= ids.nextID {
-                    issues.append(ModelError(.invalidID, "\(kind) has an ID that was never issued (next ID is \(ids.nextID))", object: id))
+                    issues.append(ModelError(.invalidID,
+                                             "\(kind) has an ID that was never issued (next ID is \(ids.nextID))",
+                                             object: id))
                 }
                 if let other = seen[id] {
                     issues.append(ModelError(.duplicateID, "\(kind) uses the same ID as a \(other)", object: id))
@@ -175,16 +183,23 @@ extension CAD {
                 issues.append(ModelError(.missingLayerZero, "layer 0 is missing", object: tables.layerZeroID))
             }
             for id in tables.layers.keys.sorted() {
-                do { try tables.checkLayerProperties(tables.layers[id]!) }
-                catch var e as ModelError { e.object = id; issues.append(e) }
-                catch {}
+                do {
+                    try tables.checkLayerProperties(tables.layers[id]!)
+                } catch var e as ModelError {
+                    e.object = id
+                    issues.append(e)
+                } catch {
+                }
             }
 
             // Model space
             for id in modelSpace.entities.keys.sorted() {
-                do { try checkEntity(modelSpace.entities[id]!, id: id) }
-                catch let e as ModelError { issues.append(e) }
-                catch {}
+                do {
+                    try checkEntity(modelSpace.entities[id]!, id: id)
+                } catch let e as ModelError {
+                    issues.append(e)
+                } catch {
+                }
             }
             var pathOf: [ID: ID] = [:]
             for id in modelSpace.paths.keys.sorted() {
@@ -195,21 +210,29 @@ extension CAD {
                     }
                     pathOf[s] = id
                 }
-                do { try checkPath(path, id: id, checkOwnership: false) }
-                catch let e as ModelError { issues.append(e) }
-                catch {}
+                do {
+                    try checkPath(path, id: id, checkOwnership: false)
+                } catch let e as ModelError {
+                    issues.append(e)
+                } catch {
+                }
             }
             for id in modelSpace.constraints.keys.sorted() {
-                do { try checkConstraint(modelSpace.constraints[id]!, id: id) }
-                catch let e as ModelError { issues.append(e) }
-                catch {}
+                do {
+                    try checkConstraint(modelSpace.constraints[id]!, id: id)
+                } catch let e as ModelError {
+                    issues.append(e)
+                } catch {
+                }
             }
             return issues
         }
 
         /// Throws the first problem `validate()` finds.
         public func checkValid() throws {
-            if let first = validate().first { throw first }
+            if let first = validate().first {
+                throw first
+            }
         }
 
         // MARK: Checks shared by `add...` and `validate`
@@ -235,7 +258,9 @@ extension CAD {
         }
 
         func segmentEndpoints(_ id: ID) -> (start: ID, end: ID)? {
-            guard let e = modelSpace.entities[id] else { return nil }
+            guard let e = modelSpace.entities[id] else {
+                return nil
+            }
             switch e.curve {
             case let .line(s, en): return (s, en)
             case let .arc(_, s, en, _): return (s, en)

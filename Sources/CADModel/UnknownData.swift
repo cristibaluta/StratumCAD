@@ -12,6 +12,8 @@ extension CAD {
 
         public init() {}
 
-        public var isEmpty: Bool { sections.isEmpty && records.isEmpty && rawRecords.isEmpty }
+        public var isEmpty: Bool {
+            sections.isEmpty && records.isEmpty && rawRecords.isEmpty
+        }
     }
 }

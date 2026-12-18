@@ -37,7 +37,9 @@ class MetalRenderer: NSObject, MTKViewDelegate {
 
     init?(metalView: MTKView) {
         super.init()
-        guard let defaultDevice = MTLCreateSystemDefaultDevice() else { return nil }
+        guard let defaultDevice = MTLCreateSystemDefaultDevice() else {
+            return nil
+        }
         self.device = defaultDevice
         metalView.device = defaultDevice
         metalView.clearColor = MTLClearColor(red: 0.1, green: 0.11, blue: 0.13, alpha: 1.0)

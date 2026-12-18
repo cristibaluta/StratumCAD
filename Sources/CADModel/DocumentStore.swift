@@ -32,7 +32,9 @@ extension CAD {
     public struct TransactionError: Error, Sendable, CustomStringConvertible {
         public let problems: [ModelError]
         public var description: String {
-            guard let first = problems.first else { return "transaction rejected" }
+            guard let first = problems.first else {
+                return "transaction rejected"
+            }
             let more = problems.count > 1 ? " (and \(problems.count - 1) more)" : ""
             return "transaction rejected: \(first)\(more)"
         }
@@ -47,10 +49,14 @@ extension CAD {
         var inverse: [Operation] = []
         var changes = ChangeSet()
 
-        init(document: Document) { self.document = document }
+        init(document: Document) {
+            self.document = document
+        }
 
         /// A new ID for an object the command is about to add. IDs are never reused.
-        public mutating func allocateID() -> ID { document.ids.allocate() }
+        public mutating func allocateID() -> ID {
+            document.ids.allocate()
+        }
 
         public mutating func apply(_ op: Operation) throws {
             let inv = try document.apply(op, changes: &changes)
@@ -59,14 +65,22 @@ extension CAD {
         }
 
         public mutating func apply(_ ops: [Operation]) throws {
-            for op in ops { try apply(op) }
+            for op in ops {
+                try apply(op)
+            }
         }
 
         /// Entities that use a moved point have changed too.
         mutating func expandDependents() {
             var moved = Set<ID>()
-            for r in changes.modified { if case let .point(id) = r { moved.insert(id) } }
-            guard !moved.isEmpty else { return }
+            for r in changes.modified {
+                if case let .point(id) = r {
+                    moved.insert(id)
+                }
+            }
+            guard !moved.isEmpty else {
+                return
+            }
             for (id, e) in document.modelSpace.entities where e.curve.pointIDs.contains(where: { moved.contains($0) }) {
                 changes.recordModified(.entity(id))
             }
@@ -92,13 +106,25 @@ extension CAD {
             self.document = document
         }
 
-        public var currentRevision: Int { revision }
-        public var canUndo: Bool { !undoStack.isEmpty }
-        public var canRedo: Bool { !redoStack.isEmpty }
-        public var undoLabel: String? { undoStack.last?.label }
-        public var redoLabel: String? { redoStack.last?.label }
+        public var currentRevision: Int {
+            revision
+        }
+        public var canUndo: Bool {
+            !undoStack.isEmpty
+        }
+        public var canRedo: Bool {
+            !redoStack.isEmpty
+        }
+        public var undoLabel: String? {
+            undoStack.last?.label
+        }
+        public var redoLabel: String? {
+            redoStack.last?.label
+        }
 
-        public func snapshot() -> Snapshot { Snapshot(revision: revision, document: document) }
+        public func snapshot() -> Snapshot {
+            Snapshot(revision: revision, document: document)
+        }
 
         /// Runs `body` on a working copy. If it returns normally and the result is valid, the copy becomes
         /// the document as one new revision and one undo step. If it throws, or the result is invalid,
@@ -125,7 +151,9 @@ extension CAD {
             var tx = Transaction(document: document)
             let value = try body(&tx)
             let problems = tx.document.validate()
-            guard problems.isEmpty else { throw TransactionError(problems: problems) }
+            guard problems.isEmpty else {
+                throw TransactionError(problems: problems)
+            }
             tx.expandDependents()
             return DryRun(value: value, document: tx.document, changes: tx.changes)
         }
@@ -133,7 +161,9 @@ extension CAD {
         /// Reverts the last step. Returns nil when there is nothing to undo.
         @discardableResult
         public func undo() throws -> CommitInfo? {
-            guard let entry = undoStack.popLast() else { return nil }
+            guard let entry = undoStack.popLast() else {
+                return nil
+            }
             do {
                 var tx = Transaction(document: document)
                 try tx.apply(entry.inverse)
@@ -148,7 +178,9 @@ extension CAD {
 
         @discardableResult
         public func redo() throws -> CommitInfo? {
-            guard let entry = redoStack.popLast() else { return nil }
+            guard let entry = redoStack.popLast() else {
+                return nil
+            }
             do {
                 var tx = Transaction(document: document)
                 try tx.apply(entry.forward)
@@ -164,7 +196,9 @@ extension CAD {
         /// Replaces the whole document (a file was opened). Clears undo and redo.
         public func load(_ newDocument: Document) throws {
             let problems = newDocument.validate()
-            guard problems.isEmpty else { throw TransactionError(problems: problems) }
+            guard problems.isEmpty else {
+                throw TransactionError(problems: problems)
+            }
             document = newDocument
             revision += 1
             undoStack.removeAll()
@@ -187,10 +221,14 @@ extension CAD {
             return stream
         }
 
-        private func removeSubscriber(_ id: Int) { subscribers[id] = nil }
+        private func removeSubscriber(_ id: Int) {
+            subscribers[id] = nil
+        }
 
         private func publish(_ info: CommitInfo) {
-            for c in subscribers.values { c.yield(info) }
+            for c in subscribers.values {
+                c.yield(info)
+            }
         }
 
         /// Validates the whole result (the cost grows with document size; narrowing it to touched
@@ -198,7 +236,9 @@ extension CAD {
         private func finish(_ transaction: Transaction, label: String) throws -> CommitInfo {
             var tx = transaction
             let problems = tx.document.validate()
-            guard problems.isEmpty else { throw TransactionError(problems: problems) }
+            guard problems.isEmpty else {
+                throw TransactionError(problems: problems)
+            }
             tx.expandDependents()
             document = tx.document
             revision += 1

@@ -54,7 +54,9 @@ class Camera {
         let a = SIMD3<Float>(near.x, near.y, near.z) / near.w
         let b = SIMD3<Float>(far.x, far.y, far.z) / far.w
         let dz = b.z - a.z
-        guard abs(dz) > 1e-6 else { return nil }
+        guard abs(dz) > 1e-6 else {
+            return nil
+        }
         let t = -a.z / dz
         let p = a + (b - a) * t
         return SIMD2<Double>(Double(p.x), Double(p.y))
@@ -81,9 +83,12 @@ class Camera {
         // continuous across the switch rather than jumping in scale.
         let halfHeight = distance * tan(fov * 0.5)
         let halfWidth = halfHeight * aspectRatio
-        let proj = matrix_orthographic(left: -halfWidth, right: halfWidth,
-                                       bottom: -halfHeight, top: halfHeight,
-                                       nearZ: nearZ, farZ: farZ)
+        let proj = matrix_orthographic(left: -halfWidth,
+                                       right: halfWidth,
+                                       bottom: -halfHeight,
+                                       top: halfHeight,
+                                       nearZ: nearZ,
+                                       farZ: farZ)
 
         return simd_mul(proj, view)
     }
@@ -124,7 +129,12 @@ class Camera {
     /// range (matching `matrix_perspective`'s own convention above): unlike
     /// perspective there's no `w` divide, so parallel lines in view space stay
     /// parallel on screen regardless of orbit angle or distance from the target.
-    private func matrix_orthographic(left: Float, right: Float, bottom: Float, top: Float, nearZ: Float, farZ: Float) -> matrix_float4x4 {
+    private func matrix_orthographic(left: Float,
+                                     right: Float,
+                                     bottom: Float,
+                                     top: Float,
+                                     nearZ: Float,
+                                     farZ: Float) -> matrix_float4x4 {
         let xScale = 2 / (right - left)
         let yScale = 2 / (top - bottom)
         let zScale = 1 / (farZ - nearZ)

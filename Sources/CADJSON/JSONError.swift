@@ -31,7 +31,9 @@ extension CAD {
         }
 
         public var description: String {
-            if let path, !path.isEmpty { return "\(path): \(message)" }
+            if let path, !path.isEmpty {
+                return "\(path): \(message)"
+            }
             return message
         }
     }

@@ -28,7 +28,9 @@ extension CAD {
 
         /// Builds a table from loaded parameters, applying the same rules as `add`.
         public init(_ parameters: [Parameter]) throws {
-            for p in parameters { try add(p) }
+            for p in parameters {
+                try add(p)
+            }
         }
 
         public func parameter(named name: String) -> Parameter? {
@@ -53,11 +55,15 @@ extension CAD {
         }
 
         static func isValidName(_ s: String) -> Bool {
-            guard let first = s.unicodeScalars.first else { return false }
+            guard let first = s.unicodeScalars.first else {
+                return false
+            }
             func isAlpha(_ c: Unicode.Scalar) -> Bool {
                 (65...90).contains(c.value) || (97...122).contains(c.value) || c == "_"
             }
-            func isDigit(_ c: Unicode.Scalar) -> Bool { (48...57).contains(c.value) }
+            func isDigit(_ c: Unicode.Scalar) -> Bool {
+                (48...57).contains(c.value)
+            }
             return isAlpha(first) && s.unicodeScalars.allSatisfy { isAlpha($0) || isDigit($0) }
         }
     }

@@ -21,7 +21,9 @@ extension CAD {
         }
 
         public var description: String {
-            if let object { return "#\(object): \(message)" }
+            if let object {
+                return "#\(object): \(message)"
+            }
             return message
         }
     }

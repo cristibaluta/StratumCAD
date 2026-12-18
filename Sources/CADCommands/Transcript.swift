@@ -22,7 +22,9 @@ extension CAD {
         public struct Replay: Sendable {
             public let document: Document
             public let results: [CommandResult]
-            public var succeeded: Bool { results.allSatisfy { $0.succeeded } }
+            public var succeeded: Bool {
+                results.allSatisfy { $0.succeeded }
+            }
         }
 
         public enum Failure: Error, Sendable, CustomStringConvertible {
@@ -44,7 +46,9 @@ extension CAD {
                            registry: CommandRegistry = .standard) async -> Replay {
             let session = CADSession(document: document, registry: registry)
             var results: [CommandResult] = []
-            for c in commands { results.append(await session.execute(c)) }
+            for c in commands {
+                results.append(await session.execute(c))
+            }
             return Replay(document: await session.snapshot().document, results: results)
         }
 
@@ -53,21 +57,25 @@ extension CAD {
                                registry: CommandRegistry = .standard) async throws -> String {
             let replay = await self.replay(on: document, registry: registry)
             if let i = replay.results.firstIndex(where: { !$0.succeeded }) {
-                throw Failure.commandFailed(index: i, command: commands[i],
+                throw Failure.commandFailed(index: i,
+                                            command: commands[i],
                                             messages: replay.results[i].messages.map { $0.text })
             }
             return try JSON.encode(replay.document)
         }
 
         /// Replays the transcript and compares the saved document with the stored JSON, character for character.
-        public func verify(against expectedJSON: String, on document: Document = Document(),
+        public func verify(against expectedJSON: String,
+                           on document: Document = Document(),
                            registry: CommandRegistry = .standard) async throws {
             let actual = try await renderJSON(on: document, registry: registry)
             guard actual == expectedJSON else {
                 let a = actual.split(separator: "\n", omittingEmptySubsequences: false)
                 let b = expectedJSON.split(separator: "\n", omittingEmptySubsequences: false)
                 var line = 0
-                while line < a.count, line < b.count, a[line] == b[line] { line += 1 }
+                while line < a.count, line < b.count, a[line] == b[line] {
+                    line += 1
+                }
                 throw Failure.documentDiffers(firstDifferentLine: line + 1)
             }
         }

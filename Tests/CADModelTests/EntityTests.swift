@@ -3,7 +3,12 @@ import XCTest
 
 final class EntityTests: XCTestCase {
     func code(_ body: () throws -> Void) -> CAD.ModelError.Code? {
-        do { try body(); return nil } catch { return (error as? CAD.ModelError)?.code }
+        do {
+            try body()
+            return nil
+        } catch {
+            return (error as? CAD.ModelError)?.code
+        }
     }
 
     // 1.2
@@ -45,9 +50,12 @@ final class EntityTests: XCTestCase {
         let a = doc.addPoint([0, 0]), b = doc.addPoint([1, 0])
         let zero = doc.tables.layerZeroID
         XCTAssertEqual(code { try doc.addEntity(.line(start: a, end: 999)) }, .danglingReference)
-        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: 999)) }, .unknownLayer)
-        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: zero, linetype: 999)) }, .unknownLinetype)
-        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: zero, lineweight: .nan)) }, .invalidValue)
+        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: 999)) },
+                       .unknownLayer)
+        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: zero, linetype: 999)) },
+                       .unknownLinetype)
+        XCTAssertEqual(code { try doc.addEntity(CAD.Entity(curve: .line(start: a, end: b), layer: zero, lineweight: .nan)) },
+                       .invalidValue)
         XCTAssertEqual(doc.modelSpace.entities.count, 0)
     }
 
@@ -85,8 +93,12 @@ final class EntityTests: XCTestCase {
     func testInvalidCurveMessageIsClear() {
         var doc = CAD.Document()
         let c = doc.addPoint([0, 0])
-        do { try doc.addEntity(.circle(center: c, radius: -2)); XCTFail() }
-        catch { XCTAssertTrue("\(error)".contains("radius must be positive")) }
+        do {
+            try doc.addEntity(.circle(center: c, radius: -2))
+            XCTFail()
+        } catch {
+            XCTAssertTrue("\(error)".contains("radius must be positive"))
+        }
     }
 
     func testPointAndRawCurves() throws {

@@ -12,13 +12,17 @@ public struct CommandError: Error, Equatable, Sendable, CustomStringConvertible 
     }
 
     public var description: String {
-        guard let r = range else { return message }
+        guard let r = range else {
+            return message
+        }
         return "\(message) (column \(r.lowerBound + 1))"
     }
 
     /// The command text with a marker under the faulty token, for display.
     public func diagnostic(in input: String) -> String {
-        guard let r = range else { return message }
+        guard let r = range else {
+            return message
+        }
         let pad = String(repeating: " ", count: r.lowerBound)
         let marks = String(repeating: "^", count: Swift.max(1, r.count))
         return input + "\n" + pad + marks + " " + message
@@ -28,8 +32,12 @@ public struct CommandError: Error, Equatable, Sendable, CustomStringConvertible 
 extension StringProtocol {
     var trimmed: String {
         var s = Substring(self)
-        while let f = s.first, f.isWhitespace { s.removeFirst() }
-        while let l = s.last, l.isWhitespace { s.removeLast() }
+        while let f = s.first, f.isWhitespace {
+            s.removeFirst()
+        }
+        while let l = s.last, l.isWhitespace {
+            s.removeLast()
+        }
         return String(s)
     }
 }

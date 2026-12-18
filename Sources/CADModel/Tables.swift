@@ -38,8 +38,13 @@ extension CAD {
         public var isFrozen: Bool
         public var isLocked: Bool
 
-        public init(name: String, color: Color = .index(7), linetype: ID? = nil, lineweight: Double? = nil,
-                    isHidden: Bool = false, isFrozen: Bool = false, isLocked: Bool = false) {
+        public init(name: String,
+                    color: Color = .index(7),
+                    linetype: ID? = nil,
+                    lineweight: Double? = nil,
+                    isHidden: Bool = false,
+                    isFrozen: Bool = false,
+                    isLocked: Bool = false) {
             self.name = name
             self.color = color
             self.linetype = linetype

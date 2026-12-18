@@ -48,8 +48,12 @@ class Demo {
     /// `12.5`, `-3`, `0`: up to four decimals, a point as the separator, no trailing zeros.
     static func format(_ v: Double) -> String {
         var s = String(format: "%.4f", v)
-        while s.hasSuffix("0") { s.removeLast() }
-        if s.hasSuffix(".") { s.removeLast() }
+        while s.hasSuffix("0") {
+            s.removeLast()
+        }
+        if s.hasSuffix(".") {
+            s.removeLast()
+        }
         return (s == "-0" || s.isEmpty) ? "0" : s
     }
 
@@ -65,7 +69,8 @@ class Demo {
     ///
     /// - Parameter color: Draws everything in this colour (used for the preview) instead of the
     ///   colour of each run.
-    func gpuBatches(from batch: CAD.RenderBatch, color override: SIMD4<Float>? = nil,
+    func gpuBatches(from batch: CAD.RenderBatch,
+                    color override: SIMD4<Float>? = nil,
                     dashLength: Float = 3.0) -> [GPUBatch] {
         var solid: [RenderVertex] = []
         var dashed: [RenderVertex] = []
@@ -80,28 +85,41 @@ class Demo {
                 let pb = SIMD3<Float>(b.x, b.y, 0)
                 let segment = [RenderVertex(position: pa, color: color, dist: 0),
                                RenderVertex(position: pb, color: color, dist: simd_distance(pa, pb))]
-                if run.isConstruction { dashed += segment } else { solid += segment }
+                if run.isConstruction {
+                    dashed += segment
+                } else {
+                    solid += segment
+                }
                 i += 2
             }
         }
 
         var out: [GPUBatch] = []
-        if let b = makeBatch(solid) { out.append(b) }
-        if let b = makeBatch(dashed, isDashed: true, dashLength: dashLength) { out.append(b) }
+        if let b = makeBatch(solid) {
+            out.append(b)
+        }
+        if let b = makeBatch(dashed, isDashed: true, dashLength: dashLength) {
+            out.append(b)
+        }
         return out
     }
 
     /// Builds one GPU batch. Returns nil for no vertices: an empty `makeBuffer` call is invalid.
-    func makeBatch(_ vertices: [RenderVertex], type: MTLPrimitiveType = .line,
-                   isDashed: Bool = false, dashLength: Float = 5.0) -> GPUBatch? {
+    func makeBatch(_ vertices: [RenderVertex],
+                   type: MTLPrimitiveType = .line,
+                   isDashed: Bool = false,
+                   dashLength: Float = 5.0) -> GPUBatch? {
         guard !vertices.isEmpty,
               let buffer = device.makeBuffer(bytes: vertices,
                                              length: vertices.count * MemoryLayout<RenderVertex>.stride,
                                              options: .storageModeShared) else {
             return nil
         }
-        return GPUBatch(vertexBuffer: buffer, vertexCount: vertices.count, primitiveType: type,
-                        isDashed: isDashed, dashLength: dashLength)
+        return GPUBatch(vertexBuffer: buffer,
+                        vertexCount: vertices.count,
+                        primitiveType: type,
+                        isDashed: isDashed,
+                        dashLength: dashLength)
     }
 
     // MARK: - Grid

@@ -37,7 +37,9 @@ extension CAD {
             /// Where the label sits.
             public var labelPosition: SIMD2<Double>
 
-            public init(value: Double, expression: String? = nil, isDriving: Bool = true,
+            public init(value: Double,
+                        expression: String? = nil,
+                        isDriving: Bool = true,
                         labelPosition: SIMD2<Double> = .zero) {
                 self.value = value
                 self.expression = expression
