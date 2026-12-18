@@ -48,6 +48,8 @@ class InteractiveMTKView: MTKView {
 
 struct MetalCanvasView: NSViewRepresentable {
     let batches: [GPUBatch]
+    /// Where the rubber band arrives; it goes to the renderer without a SwiftUI update.
+    var previewChannel: PreviewChannel? = nil
     /// Changing this value puts the camera back to the top view.
     var resetViewToken: Int = 0
     /// The mouse moved over the canvas (model coordinates), or left it (nil).
@@ -66,6 +68,10 @@ struct MetalCanvasView: NSViewRepresentable {
         context.coordinator.renderer = renderer
         context.coordinator.view = mtkView
         mtkView.delegate = renderer
+        mtkView.isPaused = false
+        mtkView.enableSetNeedsDisplay = false
+        mtkView.preferredFramesPerSecond = 60
+        previewChannel?.handler = { [weak renderer] batches in renderer?.previewBatches = batches }
 
         // Handle Scroll Wheel / Pinch for Zooming
         mtkView.onScroll = { [weak coordinator = context.coordinator] event in

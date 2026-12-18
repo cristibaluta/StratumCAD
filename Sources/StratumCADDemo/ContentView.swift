@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var commandText: String = ""
     @State private var showInfo: Bool = true
     @State private var resetViewToken: Int = 0
+    @FocusState private var commandFieldFocused: Bool
 
     var body: some View {
         NavigationSplitView {
@@ -43,7 +44,7 @@ struct ContentView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         if workspace.history.isEmpty {
-                            Text("No commands yet. Run a demo from the sidebar, type a command below, or turn on Draw lines.")
+                            Text("No commands yet. Run a demo from the sidebar, type a command below, or pick a shape in the top bar.")
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .padding(8)
@@ -70,14 +71,18 @@ struct ContentView: View {
                     TextField("LINE 0,0 @100,0", text: $commandText)
                         .textFieldStyle(.plain)
                         .autocorrectionDisabled()
+                        .focused($commandFieldFocused)
                         .onSubmit {
                             let text = commandText
                             commandText = ""
                             Task { await workspace.submit(text) }
+                            commandFieldFocused = true
                         }
                 }
                 .font(.system(.body, design: .monospaced))
                 .padding(8)
+                .contentShape(Rectangle())
+                .onTapGesture { commandFieldFocused = true }
             }
             .navigationTitle("Commands")
             .toolbar {
@@ -107,6 +112,7 @@ struct ContentView: View {
         } detail: {
             // Interactive Metal Canvas
             MetalCanvasView(batches: workspace.canvasBatches,
+                            previewChannel: workspace.previewChannel,
                             resetViewToken: resetViewToken,
                             onHover: { workspace.hover($0) },
                             onClick: { workspace.click($0) },
@@ -128,6 +134,16 @@ struct ContentView: View {
                     }
                 }
                 .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Tool", selection: $workspace.tool) {
+                            Label("Pan", systemImage: "hand.draw").tag(DrawTool?.none)
+                            ForEach(DrawTool.allCases) { tool in
+                                Label(tool.title, systemImage: tool.symbol).tag(DrawTool?.some(tool))
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .help("Pick a shape, then click on the canvas to draw it")
+                    }
                     ToolbarItem {
                         Toggle(isOn: $showInfo) {
                             Label("Info", systemImage: "info.circle")
@@ -142,6 +158,7 @@ struct ContentView: View {
         }
         .onAppear {
             selectedDemoID = "Closed Triangle"
+            commandFieldFocused = true
             Task { await workspace.run(DemoLines().demoClosedTriangle()) }
         }
     }
@@ -151,34 +168,32 @@ struct ContentView: View {
     private var drawingPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Toggle(isOn: $workspace.drawing) {
-                    Label("Draw lines", systemImage: "pencil.line")
-                }
-                .toggleStyle(.button)
                 Toggle(isOn: $workspace.snapToGrid) {
                     Text("Snap \(Demo.format(Workspace.snapStep)) mm")
                 }
                 .toggleStyle(.button)
                 Button("Reset View") { resetViewToken += 1 }
             }
-            if workspace.drawing {
+            if let tool = workspace.tool {
                 HStack(spacing: 8) {
-                    Button("Finish") { Task { await workspace.finish() } }
-                        .keyboardShortcut(.return, modifiers: [])
-                        .disabled(workspace.pending.count < 2)
-                    Button("Close") { Task { await workspace.finish(close: true) } }
-                        .disabled(workspace.pending.count < 3)
+                    if tool == .line {
+                        Button("Finish") { Task { await workspace.finish() } }
+                            .keyboardShortcut(.return, modifiers: [])
+                            .disabled(workspace.pending.count < 2)
+                        Button("Close") { Task { await workspace.finish(close: true) } }
+                            .disabled(workspace.pending.count < 3)
+                    }
+                    if tool == .polygon {
+                        Stepper("Sides: \(workspace.polygonSides)", value: $workspace.polygonSides, in: 3...12)
+                    }
                     Button("Cancel") { workspace.cancelDrawing() }
                         .keyboardShortcut(.cancelAction)
                         .disabled(workspace.pending.isEmpty)
-                    Text(workspace.pending.isEmpty
-                         ? "Click the first point"
-                         : "Click the next point | Right-click or Return to finish")
+                    Text(tool.hint(pointCount: workspace.pending.count))
                         .font(.caption)
                 }
             }
-            Text(workspace.cursorText)
-                .font(.system(.caption, design: .monospaced))
+            CursorLabel(readout: workspace.readout)
             Text("Controls: Drag to Pan | Shift + Drag to Orbit | Scroll to Zoom")
                 .font(.caption)
         }
@@ -196,10 +211,12 @@ struct ContentView: View {
                     .frame(minWidth: 18, alignment: .trailing)
                 Text(entry.command)
                     .foregroundStyle(entry.succeeded ? Color.primary : Color.red)
+                    .textSelection(.enabled)
             }
             if let message = entry.message {
                 Text(message)
                     .foregroundStyle(entry.succeeded ? Color.secondary : Color.red)
+                    .textSelection(.enabled)
                     .padding(.leading, 24)
             }
         }
@@ -221,5 +238,15 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .listRowBackground(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+    }
+}
+
+/// Shows the cursor position. Only this view redraws when the mouse moves.
+private struct CursorLabel: View {
+    @ObservedObject var readout: CursorReadout
+
+    var body: some View {
+        Text(readout.text)
+            .font(.system(.caption, design: .monospaced))
     }
 }

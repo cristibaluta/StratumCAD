@@ -29,9 +29,11 @@ class MetalRenderer: NSObject, MTKViewDelegate {
     var device: MTLDevice!
     var commandQueue: MTLCommandQueue!
     var pipelineState: MTLRenderPipelineState!
-    
+
     var camera = Camera()
     var renderBatches: [GPUBatch] = []
+    /// The rubber band, drawn on top of everything else.
+    var previewBatches: [GPUBatch] = []
 
     init?(metalView: MTKView) {
         super.init()
@@ -40,7 +42,7 @@ class MetalRenderer: NSObject, MTKViewDelegate {
         metalView.device = defaultDevice
         metalView.clearColor = MTLClearColor(red: 0.1, green: 0.11, blue: 0.13, alpha: 1.0)
         metalView.depthStencilPixelFormat = .depth32Float
-        
+
         self.commandQueue = device.makeCommandQueue()
         setupPipeline(metalView: metalView)
     }
@@ -103,7 +105,7 @@ class MetalRenderer: NSObject, MTKViewDelegate {
         }
         renderEncoder.setRenderPipelineState(pipelineState)
 
-        for batch in renderBatches {
+        for batch in renderBatches + previewBatches {
             var uniforms = Uniforms(
                 modelViewProjectionMatrix: camera.updateMatrix(),
                 dashLength: batch.isDashed ? batch.dashLength : 0.0

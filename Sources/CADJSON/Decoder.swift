@@ -36,6 +36,12 @@ struct ObjectReader {
         return try parse(n, child(key))
     }
 
+    /// An optional list member; a missing key reads as an empty list.
+    mutating func array(_ key: String) throws -> [JSONNode] {
+        let found: [JSONNode]? = try optional(key, readArray)
+        return found ?? []
+    }
+
     /// Keys nobody asked for, as values to keep.
     func remaining() throws -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
@@ -220,7 +226,7 @@ enum DocumentDecoder {
         var layers: [CAD.ID: CAD.Layer] = [:]
         var linetypes: [CAD.ID: CAD.Linetype] = [:]
         var tables = try root.required("tables") { try ObjectReader($0, path: $1) }
-        for (i, node) in try (tables.optional("layers", readArray) ?? []).enumerated() {
+        for (i, node) in try tables.array("layers").enumerated() {
             var o = try ObjectReader(node, path: "tables.layers[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
@@ -239,7 +245,7 @@ enum DocumentDecoder {
             let extra = try o.remaining()
             if !extra.isEmpty { unknown.records["layers/\(id)"] = extra }
         }
-        for (i, node) in try (tables.optional("linetypes", readArray) ?? []).enumerated() {
+        for (i, node) in try tables.array("linetypes").enumerated() {
             var o = try ObjectReader(node, path: "tables.linetypes[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
@@ -247,7 +253,7 @@ enum DocumentDecoder {
                 throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path)
             }
             let name: String = try o.required("name", readString)
-            let pattern: [Double] = try (o.optional("pattern", readArray) ?? []).enumerated().map {
+            let pattern: [Double] = try o.array("pattern").enumerated().map {
                 try readDouble($1, o.child("pattern") + "[\($0)]")
             }
             let details: String = try o.optional("details", readString) ?? ""
@@ -263,7 +269,7 @@ enum DocumentDecoder {
 
         // parameters
         var parameterList: [CAD.Parameter] = []
-        for (i, node) in try (root.optional("parameters", readArray) ?? []).enumerated() {
+        for (i, node) in try root.array("parameters").enumerated() {
             var o = try ObjectReader(node, path: "parameters[\(i)]")
             let name: String = try o.required("name", readString)
             let unitText: String = try o.optional("unit", readString) ?? CAD.ParameterUnit.millimetre.rawValue
@@ -284,7 +290,7 @@ enum DocumentDecoder {
         var space = try root.required("modelSpace") { try ObjectReader($0, path: $1) }
         let fileNextID: CAD.ID = try space.required("nextID", readID)
 
-        for (i, node) in try (space.optional("points", readArray) ?? []).enumerated() {
+        for (i, node) in try space.array("points").enumerated() {
             var o = try ObjectReader(node, path: "modelSpace.points[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
@@ -294,7 +300,7 @@ enum DocumentDecoder {
             if !extra.isEmpty { unknown.records["points/\(id)"] = extra }
         }
 
-        for (i, node) in try (space.optional("entities", readArray) ?? []).enumerated() {
+        for (i, node) in try space.array("entities").enumerated() {
             var o = try ObjectReader(node, path: "modelSpace.entities[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
@@ -335,7 +341,7 @@ enum DocumentDecoder {
                                       xdata: xdata)
         }
 
-        for (i, node) in try (space.optional("paths", readArray) ?? []).enumerated() {
+        for (i, node) in try space.array("paths").enumerated() {
             var o = try ObjectReader(node, path: "modelSpace.paths[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)
@@ -347,7 +353,7 @@ enum DocumentDecoder {
             if !extra.isEmpty { unknown.records["paths/\(id)"] = extra }
         }
 
-        for (i, node) in try (space.optional("constraints", readArray) ?? []).enumerated() {
+        for (i, node) in try space.array("constraints").enumerated() {
             var o = try ObjectReader(node, path: "modelSpace.constraints[\(i)]")
             let id: CAD.ID = try o.required("id", readID)
             maxID = Swift.max(maxID, id)

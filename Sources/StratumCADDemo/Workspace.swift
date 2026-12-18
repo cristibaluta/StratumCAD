@@ -10,6 +10,61 @@
 import SwiftUI
 import StratumCAD
 
+/// The shapes that can be drawn with the mouse. The library only has LINE so far, so every shape is
+/// sent as one LINE command; a closed shape ends with `C`.
+enum DrawTool: String, CaseIterable, Identifiable {
+    case line, rectangle, polygon
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .line: "Line"
+        case .rectangle: "Rectangle"
+        case .polygon: "Polygon"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .line: "line.diagonal"
+        case .rectangle: "rectangle"
+        case .polygon: "hexagon"
+        }
+    }
+
+    /// What to do next, given how many points were clicked.
+    func hint(pointCount: Int) -> String {
+        switch (self, pointCount) {
+        case (.line, 0): "Click the first point"
+        case (.line, _): "Click the next point | Right-click or Return to finish"
+        case (.rectangle, 0): "Click the first corner"
+        case (.rectangle, _): "Click the opposite corner"
+        case (.polygon, 0): "Click the center"
+        case (.polygon, _): "Click a corner (sets size and rotation)"
+        }
+    }
+}
+
+/// The cursor position for the status line. It is its own object so that moving the mouse only
+/// redraws the small label that shows it, not the whole window.
+@MainActor
+final class CursorReadout: ObservableObject {
+    @Published var point: SIMD2<Double>? = nil
+
+    var text: String {
+        guard let point else { return "X –   Y –" }
+        return "X \(Demo.format(point.x))   Y \(Demo.format(point.y))"
+    }
+}
+
+/// Hands the rubber band straight to the canvas, without going through SwiftUI.
+/// The canvas sets `handler` when it is created.
+@MainActor
+final class PreviewChannel {
+    var handler: (([GPUBatch]) -> Void)?
+}
+
 @MainActor
 final class Workspace: ObservableObject {
 
@@ -25,27 +80,37 @@ final class Workspace: ObservableObject {
     @Published private(set) var history: [HistoryEntry] = []
     // What the canvas draws.
     @Published private(set) var documentBatches: [GPUBatch] = []
-    @Published private(set) var previewBatches: [GPUBatch] = []
     @Published private(set) var info = DemoInfo()
     @Published private(set) var errorMessage: String? = nil
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
 
     // Drawing with the mouse.
-    @Published var drawing = false {
-        didSet { if !drawing { cancelDrawing() } }
+    /// The selected shape tool; nil means the mouse only pans, orbits and zooms.
+    @Published var tool: DrawTool? = nil {
+        didSet { if tool != oldValue { cancelDrawing() } }
     }
-    @Published var snapToGrid = true
-    @Published private(set) var cursor: SIMD2<Double>? = nil
+    @Published var polygonSides = 6
+    var drawing: Bool { tool != nil }
+    @Published var snapToGrid = false
     @Published private(set) var pending: [SIMD2<Double>] = []
 
     let gridBatches: [GPUBatch]
+    let readout = CursorReadout()
+    let previewChannel = PreviewChannel()
     static let snapStep = 5.0
 
     private let builder = Demo()
     private var session = CADSession()
     private var demoBlocks: [DemoInfo.Block] = []
-    private var previewToken = 0
+    private var cursor: SIMD2<Double>? = nil
+    /// Not published: a new rubber band goes to the canvas directly, so it never redraws the window.
+    private var previewBatches: [GPUBatch] = [] {
+        didSet { previewChannel.handler?(previewBatches) }
+    }
+    private var generation = 0
+    private var previewRunning = false
+    private var previewDirty = false
 
     init() {
         gridBatches = builder.gridBatches()
@@ -53,12 +118,7 @@ final class Workspace: ObservableObject {
 
     /// Everything the canvas draws, back to front.
     var canvasBatches: [GPUBatch] {
-        gridBatches + documentBatches + previewBatches
-    }
-
-    var cursorText: String {
-        guard let cursor else { return "X –   Y –" }
-        return "X \(Demo.format(cursor.x))   Y \(Demo.format(cursor.y))"
+        gridBatches + documentBatches
     }
 
     // MARK: - Demos and commands
@@ -152,21 +212,36 @@ final class Workspace: ObservableObject {
 
     func hover(_ point: SIMD2<Double>?) {
         cursor = point.map(snapped)
+        readout.point = cursor
         updatePreview()
     }
 
     func click(_ point: SIMD2<Double>) {
-        guard drawing else { return }
+        guard let tool else { return }
         let p = snapped(point)
         if let last = pending.last, last.distance(to: p) < 1e-9 { return }
         pending.append(p)
+
+        // Rectangle and polygon are complete after two clicks; a line goes on until it is finished.
+        if tool != .line && pending.count == 2 {
+            guard let command = shapeCommand(tool, pending) else {
+                pending.removeLast()
+                return
+            }
+            cancelDrawing()
+            Task {
+                await send(command)
+                await refresh()
+            }
+            return
+        }
         updatePreview()
     }
 
     /// Sends the points clicked so far as one LINE command, which is one undo step.
-    /// With `close`, the last segment goes back to the first point.
+    /// With `close`, the last segment goes back to the first point. Only the line tool uses this.
     func finish(close: Bool = false) async {
-        guard pending.count >= 2 else {
+        guard tool == .line, pending.count >= 2 else {
             cancelDrawing()
             return
         }
@@ -178,7 +253,7 @@ final class Workspace: ObservableObject {
     }
 
     func cancelDrawing() {
-        previewToken += 1
+        generation += 1
         pending = []
         previewBatches = []
     }
@@ -187,22 +262,57 @@ final class Workspace: ObservableObject {
         "LINE " + points.map { Demo.format($0) }.joined(separator: " ")
     }
 
-    /// The rubber band: the command with the cursor as its last point, drawn by `preview`.
-    /// Answers can come back out of order, so only the newest one is used.
-    private func updatePreview() {
-        previewToken += 1
-        let token = previewToken
-        guard drawing, let cursor, !pending.isEmpty else {
-            previewBatches = []
-            return
+    /// The command that draws a shape from its clicked points, or nil when they make no shape
+    /// (a rectangle with no width or height, a polygon with no size).
+    /// `points` are the line's points so far, or the two clicks of a rectangle or polygon.
+    private func shapeCommand(_ tool: DrawTool, _ points: [SIMD2<Double>]) -> String? {
+        switch tool {
+        case .line:
+            return points.count >= 2 ? Workspace.lineCommand(points) : nil
+        case .rectangle:
+            guard points.count == 2 else { return nil }
+            let a = points[0], b = points[1]
+            guard abs(a.x - b.x) > 1e-9, abs(a.y - b.y) > 1e-9 else { return nil }
+            let corners = [a, SIMD2(b.x, a.y), b, SIMD2(a.x, b.y)]
+            return Workspace.lineCommand(corners) + " C"
+        case .polygon:
+            guard points.count == 2, polygonSides >= 3 else { return nil }
+            let center = points[0], corner = points[1]
+            let radius = center.distance(to: corner)
+            guard radius > 1e-9 else { return nil }
+            let start = atan2(corner.y - center.y, corner.x - center.x)
+            let step = 2 * Double.pi / Double(polygonSides)
+            let corners = (0..<polygonSides).map { i in
+                SIMD2(center.x + radius * cos(start + Double(i) * step),
+                      center.y + radius * sin(start + Double(i) * step))
+            }
+            return Workspace.lineCommand(corners) + " C"
         }
-        let command = Workspace.lineCommand(pending + [cursor])
+    }
+
+    /// The rubber band: the command with the cursor as its last point, drawn by `preview`.
+    /// While one preview is being computed, newer mouse moves are not queued one by one: when it
+    /// finishes, only the latest cursor position is used.
+    private func updatePreview() {
+        previewDirty = true
+        guard !previewRunning else { return }
+        previewRunning = true
         Task {
-            let result = await session.preview(command)
-            guard token == previewToken else { return }
-            previewBatches = result.succeeded
-                ? builder.gpuBatches(from: result.batch, color: Demo.previewColor)
-                : []
+            while previewDirty {
+                previewDirty = false
+                let token = generation
+                guard let tool, let cursor, !pending.isEmpty,
+                      let command = shapeCommand(tool, pending + [cursor]) else {
+                    previewBatches = []
+                    continue
+                }
+                let result = await session.preview(command)
+                guard token == generation else { continue }
+                previewBatches = result.succeeded
+                    ? builder.gpuBatches(from: result.batch, color: Demo.previewColor)
+                    : []
+            }
+            previewRunning = false
         }
     }
 }
