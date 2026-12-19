@@ -30,62 +30,13 @@ struct EraseCommand: CADCommand {
         let space = document.modelSpace
 
         var cursor = invocation.cursor()
-        var erasedEntities = Set<CAD.ID>()
-        var erasedPaths = Set<CAD.ID>()
-        // The token that led to each erased object, so an error points at the text that named it.
-        var tokenOf: [CAD.ID: CommandToken] = [:]
-        var named = 0
-
-        while !cursor.isAtEnd {
-            let (reference, token) = try cursor.reference("object")
-            named += 1
-            guard reference.part == nil else {
-                throw cursor.error("ERASE takes whole objects such as #\(reference.id); \(reference.text) names a point of an object",
-                                   at: token)
-            }
-            let id = reference.id
-
-            func take(path pathID: CAD.ID, _ path: CAD.Path) {
-                erasedPaths.insert(pathID)
-                for segment in path.segments {
-                    erasedEntities.insert(segment)
-                    if tokenOf[segment] == nil {
-                        tokenOf[segment] = token
-                    }
-                }
-            }
-
-            if let path = space.paths[id] {
-                take(path: id, path)
-            } else if space.entities[id] != nil {
-                erasedEntities.insert(id)
-                if tokenOf[id] == nil {
-                    tokenOf[id] = token
-                }
-                if let owner = space.paths.first(where: { $0.value.segments.contains(id) }) {
-                    take(path: owner.key, owner.value)
-                }
-            } else if space.points[id] != nil {
-                throw cursor.error("#\(id) is a point, not an object; points go with the last object that uses them",
-                                   at: token)
-            } else if space.constraints[id] != nil || document.tables.layers[id] != nil
-                        || document.tables.linetypes[id] != nil {
-                throw cursor.error("#\(id) is not an object that can be erased", at: token)
-            } else {
-                throw cursor.error("there is no object #\(id)", at: token)
-            }
-        }
-        guard named > 0 else {
+        guard !cursor.isAtEnd else {
             throw cursor.error("ERASE needs at least one object, such as ERASE #12")
         }
-
-        for id in erasedEntities.sorted() {
-            guard let entity = space.entities[id],
-                  let layer = document.tables.layers[entity.layer], layer.isLocked else {
-                continue
-            }
-            throw CommandError("#\(id) is on the locked layer \"\(layer.name)\"", range: tokenOf[id]?.range)
-        }
+        let objects = try ObjectSet.read(count: cursor.remaining, from: &cursor, command: "ERASE", document: document)
+        try objects.rejectLocked(in: document)
+        let erasedEntities = objects.entities
+        let erasedPaths = objects.paths
 
         // A point goes only when nothing that stays uses it.
         var stillUsed = Set<CAD.ID>()

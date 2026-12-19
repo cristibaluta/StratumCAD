@@ -598,11 +598,28 @@ Ordered from easiest to hardest. Each has a transcript test with undo.
 
 | Step | Commands |
 | --- | --- |
-| 7.1 | MOVE, COPY |
+| 7.1 🟡 | MOVE, COPY |
 | 7.2 | ROTATE, SCALE, MIRROR |
 | 7.3 | OFFSET |
 | 7.4 | TRIM, EXTEND |
 | 7.5 | FILLET, CHAMFER |
+
+Step 7.1 is implemented, with its tests deliberately not written yet (🟡). Both commands take the objects as leading `#12` references (a polyline or slot is taken whole when any one of its segments is named, as in ERASE), then a base point, then the second point (COPY takes one or more):
+
+```text
+MOVE #4 #6 0,0 @30,10         from the base point to the second point; @ is measured from the base point
+M #11 #11.center 80,40
+COPY #4 #6 0,0 @30,10         one copy
+CO #11 0,0 @50,0 @100,0      two copies, each second point measured from the base point
+```
+
+A point can be written `#12.end` or `#12` for a POINT object. The objects are the leading bare references, but the last two arguments are always the points, so `MOVE #4 #12 #13` moves #4 from the point of the POINT object #12 to that of #13; to start from a point of a line, write `#12.start` or coordinates. MOVE by a zero distance is refused. Both refuse objects on a locked layer and raw records, and both are one undo step.
+
+MOVE changes the positions of the points the objects use. Objects moved together keep their shared points. A point that an object that is not moved also uses is not dragged along: the moved objects get a copy of it, so they come away from the others instead of stretching them (the alternative, dragging the others, would silently change objects the user did not select). COPY gives the copies points of their own, so a copy is not joined to anything the original was joined to, while objects copied together keep sharing. Copies keep the layer, color, linetype, lineweight and flags; a copied polyline gets its own path record. `createdIDs` lists the new entities and paths. The constraint policy in the table above (keep or ask for MOVE, copy internal constraints for COPY) arrives with phase 9, when constraints can exist.
+
+Moving a point is recorded as a change of the point, not of the entities that use it, so `ChangeSet.entitiesToRebuild(in:)` (and the preview of a command) now also includes every entity that uses a moved point. An app that redraws from `changedEntityIDs` alone would miss moved geometry.
+
+The demo has a Modify group: moving objects, a path and shared points, undo, copying one and several times, copy and shared points, and a click demo that turns a click on an object and a snap into the text of a previewed MOVE or COPY.
 
 ### Phase 8. Layers and properties
 

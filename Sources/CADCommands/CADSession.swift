@@ -220,7 +220,8 @@ public actor CADSession {
             }
             let document = dry.document
             var shapes: [PreviewShape] = []
-            for id in dry.changes.changedEntityIDs.sorted() {
+            let rebuilt = dry.changes.entitiesToRebuild(in: document)
+            for id in rebuilt.sorted() {
                 guard let e = document.modelSpace.entities[id],
                       let primitive = e.curve.primitive(position: { document.position(of: $0) }) else { continue }
                 shapes.append(PreviewShape(entity: id,
@@ -231,7 +232,7 @@ public actor CADSession {
             let batch = CAD.RenderBatch(document: document,
                                         pixelSize: pixelSize,
                                         origin: origin,
-                                        entities: dry.changes.changedEntityIDs)
+                                        entities: rebuilt)
             return PreviewResult(succeeded: true,
                                  shapes: shapes,
                                  batch: batch,

@@ -142,6 +142,15 @@ struct ContentView: View {
                     demoButton("Snap Priority") { DemoSnapping().demoPriority() }
                     demoButton("Tangent and Perpendicular") { DemoSnapping().demoTangentPerpendicular() }
                 }
+                Section("Modify") {
+                    demoButton("Move") { DemoModify().demoMove() }
+                    demoButton("Move a Path") { DemoModify().demoMovePath() }
+                    demoButton("Move Shared Points") { DemoModify().demoMoveShared() }
+                    demoButton("Move and Undo") { DemoModify().demoMoveUndo() }
+                    demoButton("Copy") { DemoModify().demoCopy() }
+                    demoButton("Copy Shared Points") { DemoModify().demoCopyShared() }
+                    demoButton("Clicks to Move and Copy") { DemoModify().demoClickToModify() }
+                }
                 Section("References") {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }
                     demoButton("Erase") { DemoReferences().demoErase() }

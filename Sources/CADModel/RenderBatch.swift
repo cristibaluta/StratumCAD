@@ -169,6 +169,18 @@ extension CAD.ChangeSet {
             return Set(document.modelSpace.entities.keys)
         }
         var out = changedEntityIDs
+        // Moving a point changes every entity that uses it, though only the point is in the change set.
+        var movedPoints = Set<CAD.ID>()
+        for r in modified {
+            if case let .point(id) = r {
+                movedPoints.insert(id)
+            }
+        }
+        if !movedPoints.isEmpty {
+            for (id, e) in document.modelSpace.entities where !movedPoints.isDisjoint(with: e.curve.pointIDs) {
+                out.insert(id)
+            }
+        }
         var layers = Set<CAD.ID>()
         for r in added.union(modified) {
             if case let .layer(id) = r {

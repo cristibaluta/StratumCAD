@@ -16,6 +16,14 @@ public struct ArgumentCursor {
     public var isAtEnd: Bool {
         index >= arguments.count
     }
+    /// How many arguments are left.
+    public var remaining: Int {
+        arguments.count - index
+    }
+    /// The arguments from the current one on, without consuming them.
+    public var upcoming: ArraySlice<ParsedArgument> {
+        arguments[index...]
+    }
     public func peek() -> ParsedArgument? {
         index < arguments.count ? arguments[index] : nil
     }

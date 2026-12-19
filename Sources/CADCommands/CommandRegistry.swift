@@ -59,6 +59,8 @@ public struct CommandRegistry: Sendable {
         try! r.register(SlotCommand())
         try! r.register(SplineCommand())
         try! r.register(EraseCommand())
+        try! r.register(MoveCommand())
+        try! r.register(CopyCommand())
         return r
     }
 }
