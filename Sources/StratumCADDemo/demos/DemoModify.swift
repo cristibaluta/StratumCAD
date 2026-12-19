@@ -434,4 +434,84 @@ class DemoModify: Demo {
             "EXTEND #7 #9 0,40"               // a circle has no ends
         ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the five objects drawn first are in the document")
     }
+
+    // MARK: - Step 7.5: FILLET and CHAMFER
+
+    /// The points say which parts of the lines stay; the arc is tangent to both.
+    func demoFillet() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "LINE #4.end @0,40",              // new point #5, line #6 (shares #3 with #4)
+            "FILLET 10 #4 20,0 #6 60,30"      // points #7 and #8, center #9, arc #10; the corner #3 is gone
+        ], shows: "FILLET takes the radius, then each line with a point on the part that stays; both lines are cut back 10 from the corner and the arc #10 joins them, tangent to both, with its center at 50,10; the old corner point is not used any more, so it is removed")
+    }
+
+    /// Two corners of a rectangle, one command each.
+    func demoFilletRectangle() -> Demo.DemoResult {
+        result([
+            "REC 0,0 60,40",                  // corners #2 to #5, lines #6 to #9
+            "FILLET 8 #6 10,0 #7 60,10",      // the corner at 60,0: points #10 to #12, arc #13
+            "FILLET 8 #7 60,30 #8 50,40"      // the corner at 60,40: points #14 to #16, arc #17
+        ], shows: "the right side #7 is shortened at both ends; each FILLET reads the lines as they are, so the second one works on the side that the first one already cut back")
+    }
+
+    /// Lines that do not meet are extended, and lines that cross are cut back, to where the arc touches them.
+    func demoFilletExtend() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 40,0",                  // points #2 and #3, line #4: stops 20 short of the other line
+            "LINE 60,-30 60,20",              // points #5 and #6, line #7: crosses the first line's extension
+            "FILLET 10 #4 10,0 #7 60,-20"     // points #8 to #10, arc #11
+        ], shows: "the horizontal line is extended from 40 to 50 and the vertical line is cut back from 20 to -10, so that the arc of radius 10 touches both; the points show which parts stay")
+    }
+
+    /// A radius of 0 makes no arc: the lines meet in a sharp corner.
+    func demoFilletSharp() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 40,0",                  // points #2 and #3, line #4
+            "LINE 50,-20 50,20",              // points #5 and #6, line #7
+            "FILLET 0 #4 10,0 #7 50,10"       // one new point #8, shared by both lines
+        ], shows: "radius 0 makes no arc: the horizontal line is extended and the vertical line is cut back, and both end at the same new point at 50,0")
+    }
+
+    /// One distance for both lines, then two distances.
+    func demoChamfer() -> Demo.DemoResult {
+        result([
+            "REC 0,0 60,40",                  // corners #2 to #5, lines #6 to #9
+            "CHAMFER 8 #6 10,0 #7 60,10",     // 8 along each line: points #10 and #11, line #12
+            "CHAMFER 12 6 #7 60,30 #8 50,40"  // 12 along #7, 6 along #8: points #13 and #14, line #15
+        ], shows: "CHAMFER takes one distance for both lines or two (the first for the first line), then each line with a point on the part that stays; the corner at 60,0 is cut 8 by 8 and the corner at 60,40 is cut 12 along the right side and 6 along the top")
+    }
+
+    /// Each FILLET and CHAMFER is one undo step.
+    func demoFilletChamferUndo() -> Demo.DemoResult {
+        result([
+            "REC 0,0 60,40",                  // corners #2 to #5, lines #6 to #9
+            "FILLET 8 #6 10,0 #7 60,10",      // points #10 to #12, arc #13
+            "CHAMFER 8 #7 60,30 #8 50,40",    // points #14 and #15, line #16
+            "U",
+            "U",
+            "REDO"
+        ], shows: "the two U take back the chamfer and the fillet with their points, and the rectangle is whole again with its corners; REDO rounds the first corner again")
+    }
+
+    /// The failed commands change nothing. The message points at the faulty token.
+    func demoBadFilletChamfer() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "LINE 0,10 60,10",                // points #5 and #6, line #7
+            "LINE #4.start @0,40",            // new point #8, line #9 (shares #2 with #4)
+            "CIRCLE 100,0 10",                // center #10, circle #11
+            "PL 200,0 @40,0 @0,20 @-40,0 C",  // points #12 to #15, segments #16 to #19, path #20
+            "FILLET -1 #4 10,0 #9 0,30",      // the radius cannot be negative
+            "FILLET 5 #4 10,0",               // the second line is missing
+            "FILLET 5 #4 10,0 #4 50,0",       // the same line twice
+            "FILLET 5 #4 10,0 #7 50,10",      // parallel lines have no corner
+            "FILLET 5 #4 10,0 #11 100,10",    // a circle is not a line
+            "FILLET 5 #4 10,0 #16 220,0",     // a segment of a polyline
+            "FILLET 5 #4 0,0 #9 0,30",        // the point is on the corner
+            "FILLET 100 #4 30,0 #9 0,20",     // #9 is only 40 long
+            "CHAMFER 70 #4 30,0 #9 0,20",     // #4 is only 60 long
+            "CHAMFER 5 3 2 #4 10,0 #9 0,20"   // a third distance
+        ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the five objects drawn first are in the document")
+    }
 }

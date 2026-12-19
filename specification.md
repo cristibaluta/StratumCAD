@@ -602,7 +602,7 @@ Ordered from easiest to hardest. Each has a transcript test with undo.
 | 7.2 🟡 | ROTATE, SCALE, MIRROR |
 | 7.3 🟡 | OFFSET |
 | 7.4 🟡 | TRIM, EXTEND |
-| 7.5 | FILLET, CHAMFER |
+| 7.5 🟡 | FILLET, CHAMFER |
 
 Step 7.1 is implemented, with its tests deliberately not written yet (🟡). Both commands take the objects as leading `#12` references (a polyline or slot is taken whole when any one of its segments is named, as in ERASE), then a base point, then the second point (COPY takes one or more):
 
@@ -673,6 +673,23 @@ EXTEND lengthens the end of a line or arc that is nearest to the point. A line g
 EXTEND refuses a circle, which has no ends. Both refuse points, splines, raw records, the segments of a polyline or slot (a path is one object, and changing one of its segments would break the path record; TRIM and EXTEND of paths are not covered yet) and objects on a locked layer. The ends that are made are new points: an old end point that no object and no constraint uses any more is removed, and one that another object shares stays with that object, so nothing else is dragged along (the corner of a rectangle stays where it is for the neighbouring side). IDs come out in a fixed order: the new points in the order along the object (for a trimmed circle, the start of the arc and then its end), then the new piece of a split. Several objects in one command are done in the order typed, and a failure anywhere changes nothing. One command is one undo step. The constraint policy in the table above (keep what is on the surviving parts, constrain the new ends to the boundary) arrives with phase 9, when constraints can exist.
 
 The demo's Modify group has Trim the Ends and the Middle of a Line, Trim with All Objects as Edges, Trim and Shared Points, Trim a Circle and an Arc, Extend a Line and an Arc, Extend and Shared Points, Trim, Extend, Undo, and Bad Input (Trim, Extend).
+
+Step 7.5 is implemented, with its tests deliberately not written yet (🟡). Both commands work on two lines, each followed by a point (coordinates or `#12.end`) on the part of it that stays:
+
+```text
+FILLET 10 #4 20,0 #6 60,30    radius 10 between lines #4 and #6
+F 0 #4 20,0 #6 60,30          radius 0: a sharp corner
+CHAMFER 8 #4 20,0 #6 60,30    8 from the corner along each line
+CHA 12 6 #4 20,0 #6 60,30     12 along the first line, 6 along the second
+```
+
+The corner is where the two lines cross when they are taken as infinite, so the lines may cross, meet, or fall short of each other. The two points choose which of the four parts stay. Each line is cut back or extended to where the arc touches it (FILLET) or to its distance from the corner (CHAMFER). The radius or distance is 0 or more; with radius 0, or two distances of 0, nothing is added and both lines end at the crossing, in one new point that they share. A distance of 0 for one line only starts the chamfer at the corner on that line.
+
+FILLET adds the short arc that is tangent to both lines, with its center inside the angle between the kept parts, and its direction chosen so that it runs from the first line to the second. CHAMFER adds a line between the two new ends. The new object takes the layer, color, linetype, lineweight and flags of the first line, and `createdIDs` lists it. A line whose kept part ends before the new corner starts is refused ("too short"), and so are an arc or chamfer shorter than the join tolerance, parallel lines, a point on the corner itself, the same line twice, locked layers, and anything that is not a line: arcs, circles and splines are not covered yet, nor are the segments of a polyline or slot (a path is one object, and changing a segment would break its path record).
+
+The ends that change are new points; an old end that no object and no constraint uses any more is removed, and one that another object shares stays with it (rounding a corner of a rectangle removes the corner point, as both lines move off it). IDs come out in a fixed order: for FILLET the point where the arc touches the first line, the point on the second, the center, then the arc; for CHAMFER the new end of the first line, of the second, then the chamfer. One command is one undo step. The constraint policy in the table above (tangent or endpoint constraints and a driving size) arrives with phase 9.
+
+The demo's Modify group has Fillet, Fillet a Rectangle, Fillet and Extend, Fillet with Radius 0, Chamfer, Fillet, Chamfer, Undo, and Bad Input (Fillet, Chamfer).
 
 ### Phase 8. Layers and properties
 

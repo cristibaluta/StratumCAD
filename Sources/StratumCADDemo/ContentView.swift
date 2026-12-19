@@ -180,6 +180,13 @@ struct ContentView: View {
                     demoButton("Extend and Shared Points") { DemoModify().demoExtendShared() }
                     demoButton("Trim, Extend, Undo") { DemoModify().demoTrimExtendUndo() }
                     demoButton("Bad Input (Trim, Extend)") { DemoModify().demoBadTrimExtend() }
+                    demoButton("Fillet") { DemoModify().demoFillet() }
+                    demoButton("Fillet a Rectangle") { DemoModify().demoFilletRectangle() }
+                    demoButton("Fillet and Extend") { DemoModify().demoFilletExtend() }
+                    demoButton("Fillet with Radius 0") { DemoModify().demoFilletSharp() }
+                    demoButton("Chamfer") { DemoModify().demoChamfer() }
+                    demoButton("Fillet, Chamfer, Undo") { DemoModify().demoFilletChamferUndo() }
+                    demoButton("Bad Input (Fillet, Chamfer)") { DemoModify().demoBadFilletChamfer() }
                 }
                 Section("References") {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }

@@ -67,6 +67,8 @@ public struct CommandRegistry: Sendable {
         try! r.register(OffsetCommand())
         try! r.register(TrimCommand())
         try! r.register(ExtendCommand())
+        try! r.register(FilletCommand())
+        try! r.register(ChamferCommand())
         return r
     }
 }
