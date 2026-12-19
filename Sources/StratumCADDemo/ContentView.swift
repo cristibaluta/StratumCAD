@@ -150,6 +150,16 @@ struct ContentView: View {
                     demoButton("Copy") { DemoModify().demoCopy() }
                     demoButton("Copy Shared Points") { DemoModify().demoCopyShared() }
                     demoButton("Clicks to Move and Copy") { DemoModify().demoClickToModify() }
+                    demoButton("Rotate") { DemoModify().demoRotate() }
+                    demoButton("Rotate a Path") { DemoModify().demoRotatePath() }
+                    demoButton("Rotate Shared Points") { DemoModify().demoRotateShared() }
+                    demoButton("Scale") { DemoModify().demoScale() }
+                    demoButton("Scale a Path") { DemoModify().demoScalePath() }
+                    demoButton("Mirror") { DemoModify().demoMirror() }
+                    demoButton("Mirror Arcs") { DemoModify().demoMirrorArcs() }
+                    demoButton("Mirror and Erase Originals") { DemoModify().demoMirrorErase() }
+                    demoButton("Rotate, Scale, Mirror, Undo") { DemoModify().demoTransformUndo() }
+                    demoButton("Bad Input (Rotate, Scale, Mirror)") { DemoModify().demoBadTransforms() }
                 }
                 Section("References") {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }

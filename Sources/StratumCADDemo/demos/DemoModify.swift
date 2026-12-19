@@ -97,4 +97,116 @@ class DemoModify: Demo {
                             command: "MOVE #11 {} @-80,0")
         ], shows: "the object click becomes #11, the snap becomes #11.center; each goes into a MOVE or COPY that is previewed, not run")
     }
+
+    // MARK: - Step 7.2: ROTATE, SCALE, MIRROR
+
+    /// The rectangle turns as one piece, because its lines share their corners; the circle goes round the origin.
+    func demoRotate() -> Demo.DemoResult {
+        result([
+            "REC 0,0 40,30",                  // corners #2 to #5, lines #6 to #9
+            "CIRCLE 60,15 10",                // center #10, circle #11
+            "ROTATE #6 #7 #8 #9 0,0 30",      // the four lines, 30 degrees counter-clockwise about the origin
+            "ROTATE #11 0,0 90"               // the circle's center goes from 60,15 to -15,60
+        ], shows: "ROTATE takes the objects, a base point and an angle in degrees, positive counter-clockwise; the four lines turn together and keep their shared corners; a circle turned about a point away from its center moves around it")
+    }
+
+    /// A path turns whole when one of its segments is named; a base point can be a point of an object.
+    func demoRotatePath() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @40,0 @0,30",             // points #2 to #4, segments #5 and #6, path #7
+            "LINE 50,0 90,0",                 // points #8 and #9, line #10
+            "ROTATE #5 0,0 45",               // one segment named: the whole polyline turns
+            "ROTATE #10 #10.start -90"        // the line turns clockwise about its own start point
+        ], shows: "naming one segment of a polyline turns the whole polyline, with its path record; #10.start as the base point keeps the start of the line where it is while its end swings round")
+    }
+
+    /// Points that something else uses are copied, so the turned line comes away without stretching the rest.
+    func demoRotateShared() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "LINE #4.end @0,40",              // new point #5, line #6 (shares #3 with #4)
+            "LINE #6.end @-60,0",             // new point #7, line #8 (shares #5 with #6)
+            "ROTATE #6 #4.end 30"             // about the corner that #6 shares with #4
+        ], shows: "line #6 shares both its ends with the other two lines; ROTATE gives it copies of those points instead of dragging the other lines, so it turns away from the corner and the other two stay as they were")
+    }
+
+    /// Distances from the base point change; the base point itself stays. A circle changes its radius.
+    func demoScale() -> Demo.DemoResult {
+        result([
+            "REC 0,0 40,30",                  // corners #2 to #5, lines #6 to #9
+            "CIRCLE 80,15 10",                // center #10, circle #11
+            "SCALE #6 #7 #8 #9 0,0 1.5",      // the rectangle grows from its corner at the origin
+            "SCALE #11 #11.center 0.5"        // the circle shrinks around its own center
+        ], shows: "SCALE takes the objects, a base point that stays where it is, and a factor above zero; the rectangle becomes 60 by 45 from the origin; the circle's radius goes from 10 to 5 around its center, which does not move")
+    }
+
+    /// A path and a circle, doubled from different base points.
+    func demoScalePath() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @40,0 @0,30",             // points #2 to #4, segments #5 and #6, path #7
+            "CIRCLE 110,30 10",               // center #8, circle #9
+            "SCALE #5 0,0 2",                 // the polyline doubles from its start
+            "SCALE #9 #9.center 2"            // the circle doubles around its center
+        ], shows: "naming one segment scales the whole polyline from the base point; the circle's radius is stored as a number, so SCALE changes it along with the position of its center")
+    }
+
+    /// Mirror images with points of their own; the mirror line is an object of the drawing, named by its end points.
+    func demoMirror() -> Demo.DemoResult {
+        result([
+            "LINE -10,-20 -10,60",            // the mirror line: points #2 and #3, line #4
+            "REC 0,0 40,30",                  // corners #5 to #8, lines #9 to #12
+            "CIRCLE 20,15 8",                 // center #13, circle #14
+            "MIRROR #9 #10 #11 #12 #14 #4.start #4.end"
+        ], shows: "MIRROR takes the objects and the two points of the mirror line, here the ends of line #4; the originals stay and the mirror images are new objects with points of their own")
+    }
+
+    /// A reflection turns every arc round: the copy keeps start and end, but runs the other way.
+    func demoMirrorArcs() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @40,0 A @30,30",          // points #2 to #4, arc center #5, line #6, arc #7, path #8
+            "LINE -10,-10 70,-10",            // the mirror line: points #9 and #10, line #11
+            "MIRROR #6 #11.start #11.end"     // one segment named: the whole polyline is mirrored
+        ], shows: "the polyline is mirrored whole, path record included; its arc keeps its start and end points but runs the other way round, so the image curves down instead of up")
+    }
+
+    /// With E the objects themselves are reflected, and no new objects are made.
+    func demoMirrorErase() -> Demo.DemoResult {
+        result([
+            "LINE -10,-20 -10,60",            // the mirror line: points #2 and #3, line #4
+            "REC 0,0 40,30",                  // corners #5 to #8, lines #9 to #12
+            "PL 10,40 @30,0 A @20,-20",       // points #13 to #15, arc center #16, line #17, arc #18, path #19
+            "MIRROR #9 #10 #11 #12 #17 #4.start #4.end E"
+        ], shows: "MIRROR with E at the end reflects the objects where they are instead of leaving the originals: the rectangle and the polyline go to the other side of line #4 and nothing is added")
+    }
+
+    /// Each command is one undo step.
+    func demoTransformUndo() -> Demo.DemoResult {
+        result([
+            "LINE -30,-20 -30,60",            // the mirror line: points #2 and #3, line #4
+            "REC 0,0 40,30",                  // corners #5 to #8, lines #9 to #12
+            "ROTATE #9 #10 #11 #12 0,0 30",
+            "SCALE #9 #10 #11 #12 0,0 1.5",
+            "MIRROR #9 #10 #11 #12 #4.start #4.end",
+            "U",
+            "U",
+            "U",
+            "REDO"
+        ], shows: "ROTATE, SCALE and MIRROR are one undo step each; the three U take back the mirror image, the scaling and the turn, and REDO turns the rectangle again")
+    }
+
+    /// The failed commands change nothing. The message points at the faulty token.
+    func demoBadTransforms() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "ROTATE #4 0,0",                  // no angle
+            "ROTATE #4 0,0 360",              // a whole turn changes nothing
+            "ROTATE #2 0,0 30",               // #2 is a point, not an object
+            "SCALE #4 0,0 0",                 // the factor must be above zero
+            "SCALE #4 0,0 -2",
+            "SCALE #4 0,0 1",                 // nothing would change
+            "MIRROR #4 0,0",                  // a mirror line needs two points
+            "MIRROR #4 5,5 5,5",              // the two points are the same
+            "MIRROR #4 0,0 0,50 X"            // X is not an option
+        ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the line from the first command is in the document")
+    }
 }

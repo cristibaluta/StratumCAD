@@ -27,7 +27,6 @@ struct MoveCommand: CADCommand {
 
     func run(_ invocation: Invocation, in tx: inout CAD.Transaction) throws -> CommandOutput {
         let document = tx.document
-        let space = document.modelSpace
 
         var cursor = invocation.cursor()
         let count = ObjectSet.leadingCount(in: cursor, reserving: 2)
@@ -47,40 +46,7 @@ struct MoveCommand: CADCommand {
         }
 
         // Points that something that stays also uses are copied, not dragged.
-        let moved = objects.points(in: document)
-        var shared = Set<CAD.ID>()
-        for (id, entity) in space.entities where !objects.entities.contains(id) {
-            for point in entity.curve.pointIDs where moved.contains(point) {
-                shared.insert(point)
-            }
-        }
-        var replacement: [CAD.ID: CAD.ID] = [:]
-        for old in shared.sorted() {
-            guard let position = space.points[old]?.position else {
-                continue
-            }
-            let new = tx.allocateID()
-            try tx.apply(.addPoint(id: new, CAD.Point(position + delta)))
-            replacement[old] = new
-        }
-        for old in moved.sorted() where replacement[old] == nil {
-            guard let position = space.points[old]?.position else {
-                continue
-            }
-            try tx.apply(.movePoint(id: old, to: position + delta))
-        }
-        if !replacement.isEmpty {
-            for id in objects.entities.sorted() {
-                guard let entity = space.entities[id] else {
-                    continue
-                }
-                var changed = entity
-                changed.curve = entity.curve.replacingPoints { replacement[$0] ?? $0 }
-                if changed != entity {
-                    try tx.apply(.setEntity(id: id, changed))
-                }
-            }
-        }
+        try objects.apply(.translation(delta), in: &tx)
 
         let n = objects.entities.count
         return CommandOutput(messages: ["Moved \(n) object\(n == 1 ? "" : "s") by \(CommandText.point(delta))"])

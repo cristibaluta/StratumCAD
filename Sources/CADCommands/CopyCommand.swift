@@ -28,7 +28,6 @@ struct CopyCommand: CADCommand {
 
     func run(_ invocation: Invocation, in tx: inout CAD.Transaction) throws -> CommandOutput {
         let document = tx.document
-        let space = document.modelSpace
 
         var cursor = invocation.cursor()
         let count = ObjectSet.leadingCount(in: cursor, reserving: 2)
@@ -48,40 +47,9 @@ struct CopyCommand: CADCommand {
         try objects.rejectLocked(in: document)
         try objects.rejectRaw(command: "COPY", in: document)
 
-        let points = objects.points(in: document).sorted()
         var created: [CAD.ID] = []
         for delta in offsets {
-            // Points first, then entities, then paths, so IDs come out in a fixed order.
-            var pointMap: [CAD.ID: CAD.ID] = [:]
-            for old in points {
-                guard let position = space.points[old]?.position else {
-                    continue
-                }
-                let new = tx.allocateID()
-                try tx.apply(.addPoint(id: new, CAD.Point(position + delta)))
-                pointMap[old] = new
-            }
-            var entityMap: [CAD.ID: CAD.ID] = [:]
-            for old in objects.entities.sorted() {
-                guard let entity = space.entities[old] else {
-                    continue
-                }
-                var copy = entity
-                copy.curve = entity.curve.replacingPoints { pointMap[$0] ?? $0 }
-                let new = tx.allocateID()
-                try tx.apply(.addEntity(id: new, copy))
-                entityMap[old] = new
-                created.append(new)
-            }
-            for old in objects.paths.sorted() {
-                guard let path = space.paths[old] else {
-                    continue
-                }
-                let copy = CAD.Path(segments: path.segments.compactMap { entityMap[$0] }, isClosed: path.isClosed)
-                let new = tx.allocateID()
-                try tx.apply(.addPath(id: new, copy))
-                created.append(new)
-            }
+            created += try objects.copied(.translation(delta), in: &tx)
         }
 
         let n = objects.entities.count

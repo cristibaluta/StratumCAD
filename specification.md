@@ -599,7 +599,7 @@ Ordered from easiest to hardest. Each has a transcript test with undo.
 | Step | Commands |
 | --- | --- |
 | 7.1 🟡 | MOVE, COPY |
-| 7.2 | ROTATE, SCALE, MIRROR |
+| 7.2 🟡 | ROTATE, SCALE, MIRROR |
 | 7.3 | OFFSET |
 | 7.4 | TRIM, EXTEND |
 | 7.5 | FILLET, CHAMFER |
@@ -619,7 +619,26 @@ MOVE changes the positions of the points the objects use. Objects moved together
 
 Moving a point is recorded as a change of the point, not of the entities that use it, so `ChangeSet.entitiesToRebuild(in:)` (and the preview of a command) now also includes every entity that uses a moved point. An app that redraws from `changedEntityIDs` alone would miss moved geometry.
 
-The demo has a Modify group: moving objects, a path and shared points, undo, copying one and several times, copy and shared points, and a click demo that turns a click on an object and a snap into the text of a previewed MOVE or COPY.
+The demo has a Modify group: moving objects, a path and shared points, undo, copying one and several times, copy and shared points, and a click demo that turns a click on an object and a snap into the text of a previewed MOVE or COPY. The title bar of the demo has Move and Copy tools that use them with the mouse: they work on the selection (with nothing selected, clicks choose the objects, and Return ends the choice), the base point and the second points are clicks turned into command text by the library (`#11.center`, or coordinates when nothing is in reach), the command is previewed in orange while the mouse moves, and Move runs at its second click while Copy takes second points until Return or a right click.
+
+Step 7.2 is implemented, with its tests deliberately not written yet (🟡). The three commands take the objects as leading `#12` references, as MOVE and COPY do (a polyline or slot is taken whole when any one of its segments is named):
+
+```text
+ROTATE #4 #6 0,0 30           about the base point, by an angle in degrees, positive counter-clockwise
+RO #11 #11.center -90
+SCALE #4 #6 0,0 1.5           about the base point, which stays where it is; the factor is above zero
+SC #11 #11.center 0.5
+MIRROR #4 #6 0,0 0,50         across the line through two points; the originals stay
+MI #11 #4.start #4.end E      with E at the end, the originals are reflected where they are
+```
+
+ROTATE and SCALE refuse a change that does nothing (a whole turn, a factor of 1), and SCALE refuses a factor of zero or less. MIRROR refuses two points that are the same. All refuse objects on a locked layer and raw records, and all are one undo step.
+
+ROTATE, SCALE and MIRROR with `E` change the positions of the points the objects use, exactly as MOVE does, and a point that an object that is not changed also uses is copied instead of dragged. A circle stores its radius, so SCALE multiplies it; the radius of an arc is the distance between its points, so it follows them. A reflection runs every arc the other way round: the mirrored arc keeps its start and end points and its `ccw` flag turns over, which is what keeps the image the image of the original. MIRROR without `E` makes new objects like COPY does: points of their own, the same layer, color, linetype and lineweight, a path record for each copied polyline, and `createdIDs` listing the new entities and paths. The constraint rules in the table above (keep, copy, or add symmetry) arrive with phase 9.
+
+MOVE and COPY share this code with the new commands now: a `PlaneTransform` says where each point goes, and the objects are either changed in place or copied through it.
+
+The demo's Modify group has Rotate, Rotate a Path, Rotate Shared Points, Scale, Scale a Path, Mirror, Mirror Arcs (the arc runs the other way round), Mirror and Erase Originals, Rotate, Scale, Mirror, Undo, and Bad Input.
 
 ### Phase 8. Layers and properties
 
