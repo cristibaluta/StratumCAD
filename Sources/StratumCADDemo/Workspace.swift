@@ -118,10 +118,14 @@ enum DrawTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// The tools of the title bar that change objects that are already drawn. Each one is sent as its own command:
-/// MOVE or COPY, with the selected objects, a base point and the second point or points.
+/// The tools of the title bar that change objects that are already drawn (phase 7). Each one is sent as its own
+/// command: MOVE, COPY, ROTATE, SCALE, MIRROR, OFFSET, TRIM, EXTEND, FILLET or CHAMFER.
+///
+/// Move, Copy, Rotate, Scale and Mirror work on the selection and then take points. Offset, Trim, Extend, Fillet
+/// and Chamfer take the objects from the clicks themselves (Trim and Extend use the selection as the boundary
+/// edges when something is selected, and every drawn object when nothing is).
 enum ModifyTool: String, CaseIterable, Identifiable {
-    case move, copy
+    case move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer
 
     var id: String {
         rawValue
@@ -131,6 +135,14 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         switch self {
         case .move: "Move"
         case .copy: "Copy"
+        case .rotate: "Rotate"
+        case .scale: "Scale"
+        case .mirror: "Mirror"
+        case .offset: "Offset"
+        case .trim: "Trim"
+        case .extend: "Extend"
+        case .fillet: "Fillet"
+        case .chamfer: "Chamfer"
         }
     }
 
@@ -138,6 +150,14 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         switch self {
         case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .copy: "plus.square.on.square"
+        case .rotate: "rotate.right"
+        case .scale: "arrow.up.left.and.arrow.down.right"
+        case .mirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+        case .offset: "square.dashed"
+        case .trim: "scissors"
+        case .extend: "arrow.right.to.line"
+        case .fillet: "point.topleft.down.curvedto.point.bottomright.up"
+        case .chamfer: "line.diagonal"
         }
     }
 
@@ -145,11 +165,51 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         switch self {
         case .move: "MOVE"
         case .copy: "COPY"
+        case .rotate: "ROTATE"
+        case .scale: "SCALE"
+        case .mirror: "MIRROR"
+        case .offset: "OFFSET"
+        case .trim: "TRIM"
+        case .extend: "EXTEND"
+        case .fillet: "FILLET"
+        case .chamfer: "CHAMFER"
+        }
+    }
+
+    /// True for the tools that act on the selected objects and then take points.
+    var usesSelection: Bool {
+        switch self {
+        case .move, .copy, .rotate, .scale, .mirror: true
+        case .offset, .trim, .extend, .fillet, .chamfer: false
+        }
+    }
+
+    /// The tooltip of the title bar button.
+    var help: String {
+        switch self {
+        case .move: "Move: select objects, click a base point, then the second point"
+        case .copy: "Copy: select objects, click a base point, then one or more second points"
+        case .rotate: "Rotate: select objects, click a base point, then a point that sets the angle"
+        case .scale: "Scale: select objects, click a base point, a reference point, then the new distance"
+        case .mirror: "Mirror: select objects, then click the two points of the mirror line"
+        case .offset: "Offset: set the distance, click an object, then the side to offset to"
+        case .trim: "Trim: click the part of an object to cut away (selected objects are the edges)"
+        case .extend: "Extend: click near the end of an object to run it on to an edge (selected objects are the edges)"
+        case .fillet: "Fillet: set the radius, then click two lines on the parts to keep"
+        case .chamfer: "Chamfer: set the distances, then click two lines on the parts to keep"
         }
     }
 }
 
-/// A point clicked for MOVE or COPY: the command text of the click (`#11.center`, or `x,y` when nothing was
+/// An object clicked for OFFSET, FILLET or CHAMFER: its reference (`#12`), the nearest point of it to the click
+/// (a point that is on the object, as the commands want it) and its ID for highlighting.
+struct ModifyPick: Equatable {
+    let reference: String
+    let point: SIMD2<Double>
+    let entity: CAD.ID?
+}
+
+/// A point clicked for a modify tool: the command text of the click (`#11.center`, or `x,y` when nothing was
 /// in reach) and where it is.
 struct ModifyPoint: Equatable {
     let text: String
@@ -220,8 +280,8 @@ final class Workspace: ObservableObject {
             }
         }
     }
-    /// The Move or Copy tool of the title bar (step 7.1). It works on the selection: with nothing selected the
-    /// clicks choose the objects, then one click sets the base point and one or more set the second points.
+    /// The modify tool of the title bar (phase 7). Move, Copy, Rotate, Scale and Mirror work on the selection: with
+    /// nothing selected the clicks choose the objects, then the clicks set the points. The others take their objects from the clicks.
     @Published var modifyTool: ModifyTool? = nil {
         didSet {
             guard modifyTool != oldValue else {
@@ -243,10 +303,23 @@ final class Workspace: ObservableObject {
     }
     /// The tool is asking for objects even though some are selected ("Change objects").
     @Published private(set) var modifyChoosing = false
-    /// The base point of the Move or Copy tool, once it was clicked.
+    /// The base point of a modify tool (the first point of the mirror line), once it was clicked.
     @Published private(set) var modifyBase: ModifyPoint? = nil
     /// The second points of Copy clicked so far, as command text. Move sends its command at the first one.
     @Published private(set) var modifySeconds: [String] = []
+    /// The reference point of Scale (step 7.2): its distance from the base point is a factor of 1.
+    @Published private(set) var modifyReference: ModifyPoint? = nil
+    /// The objects clicked so far by Offset (one) and Fillet and Chamfer (up to two).
+    @Published private(set) var modifyPicks: [ModifyPick] = []
+    /// Offset: the distance (step 7.3).
+    @Published var offsetDistance = 10.0
+    /// Fillet: the radius (step 7.5).
+    @Published var filletRadius = 10.0
+    /// Chamfer: the distances along the first and the second line (step 7.5).
+    @Published var chamferFirst = 8.0
+    @Published var chamferSecond = 8.0
+    /// Mirror: erase the originals (`E`) instead of keeping them.
+    @Published var mirrorErasesOriginals = false
     /// The Pick tool: the mouse finds the nearest object instead of drawing (step 6.2).
     @Published var picking = false {
         didSet {
@@ -329,11 +402,19 @@ final class Workspace: ObservableObject {
     var drawing: Bool {
         tool != nil
     }
-    /// True while the Move or Copy tool is waiting for the objects: nothing is selected, or "Change objects" was pressed.
+    /// True while a tool that works on the selection is waiting for the objects: nothing is selected, or
+    /// "Change objects" was pressed.
     var modifyChoosingObjects: Bool {
-        modifyTool != nil && (selection.isEmpty || modifyChoosing)
+        guard let modifyTool, modifyTool.usesSelection else {
+            return false
+        }
+        return selection.isEmpty || modifyChoosing
     }
-    /// What the Move or Copy tool wants next.
+    /// True once the modify tool has something that Cancel would throw away.
+    var modifyInProgress: Bool {
+        modifyBase != nil || selectCorner != nil || !modifyPicks.isEmpty
+    }
+    /// What the modify tool wants next.
     var modifyHint: String {
         guard let modifyTool else {
             return ""
@@ -341,16 +422,45 @@ final class Workspace: ObservableObject {
         if modifyChoosingObjects {
             return "Click objects to add or remove them, or two corners for a box | Return when done"
         }
-        if modifyBase == nil {
-            return "Click the base point (it snaps to ends, middles and centers)"
-        }
         switch modifyTool {
-        case .move:
-            return "Click the second point"
-        case .copy:
-            return modifySeconds.isEmpty
-                ? "Click the second point of the first copy"
-                : "Click another second point | Right-click or Return to finish"
+        case .move, .copy, .rotate, .scale, .mirror:
+            if modifyBase == nil {
+                return modifyTool == .mirror
+                    ? "Click the first point of the mirror line (it snaps to ends, middles and centers)"
+                    : "Click the base point (it snaps to ends, middles and centers)"
+            }
+            switch modifyTool {
+            case .copy:
+                return modifySeconds.isEmpty
+                    ? "Click the second point of the first copy"
+                    : "Click another second point | Right-click or Return to finish"
+            case .rotate:
+                return "Click a point: the angle is the direction from the base point"
+            case .scale:
+                return modifyReference == nil
+                    ? "Click a reference point: its distance from the base point is a factor of 1"
+                    : "Click the new distance: the factor is that distance over the reference"
+            case .mirror:
+                return "Click the second point of the mirror line"
+            default:
+                return "Click the second point"
+            }
+        case .offset:
+            return modifyPicks.isEmpty
+                ? "Click the object to offset (the distance is set in the panel)"
+                : "Click the side to offset to"
+        case .trim:
+            return selection.isEmpty
+                ? "Click the part to cut away | every drawn object is an edge (select objects to name the edges)"
+                : "Click the part to cut away | the selected objects are the edges"
+        case .extend:
+            return selection.isEmpty
+                ? "Click near the end to extend | every drawn object is an edge (select objects to name the edges)"
+                : "Click near the end to extend | the selected objects are the edges"
+        case .fillet, .chamfer:
+            return modifyPicks.isEmpty
+                ? "Click the first line, on the part that stays"
+                : "Click the second line, on the part that stays"
         }
     }
     @Published var snapToGrid = false
@@ -502,11 +612,27 @@ final class Workspace: ObservableObject {
             ]))
         }
         if let modifyTool {
-            var rows: [DemoInfo.Row] = [
-                .init("Objects", selection.isEmpty ? "none" : Workspace.shortened(selection.references))
-            ]
+            var rows: [DemoInfo.Row] = []
+            switch modifyTool {
+            case .offset:
+                rows.append(.init("Distance", Demo.format(offsetDistance)))
+            case .fillet:
+                rows.append(.init("Radius", Demo.format(filletRadius)))
+            case .chamfer:
+                rows.append(.init("Distances", "\(Demo.format(chamferFirst)) and \(Demo.format(chamferSecond))"))
+            case .trim, .extend:
+                rows.append(.init("Edges", selection.isEmpty ? "all drawn objects" : Workspace.shortened(selection.references)))
+            default:
+                rows.append(.init("Objects", selection.isEmpty ? "none" : Workspace.shortened(selection.references)))
+            }
             if let modifyBase {
-                rows.append(.init("Base point", modifyBase.text))
+                rows.append(.init(modifyTool == .mirror ? "Mirror line from" : "Base point", modifyBase.text))
+            }
+            if let modifyReference {
+                rows.append(.init("Reference point", modifyReference.text))
+            }
+            if !modifyPicks.isEmpty {
+                rows.append(.init("Clicked", modifyPicks.map { $0.reference }.joined(separator: " ")))
             }
             if !modifySeconds.isEmpty {
                 rows.append(.init("Second points", Workspace.shortened(modifySeconds.joined(separator: " "))))
@@ -1076,12 +1202,14 @@ final class Workspace: ObservableObject {
         arcFlags = []
         modifyBase = nil
         modifySeconds = []
+        modifyReference = nil
+        modifyPicks = []
         previewBatches = []
     }
 
-    // MARK: - Move and Copy
+    // MARK: - Modify tools (phase 7)
 
-    /// The text and place of a click for MOVE or COPY: the best snap in reach as the library writes it
+    /// The text and place of a click for a modify tool: the best snap in reach as the library writes it
     /// (`#11.center`), or the click itself as coordinates.
     private func modifyHit(at point: SIMD2<Double>,
                            from origin: SIMD2<Double>?) async -> (text: String, position: SIMD2<Double>, kind: CAD.SnapKind?) {
@@ -1100,15 +1228,25 @@ final class Workspace: ObservableObject {
         return (click.text, click.point, kind)
     }
 
-    /// A click of the Move or Copy tool. While objects are being chosen it toggles them in the selection (a
-    /// click on empty space starts a box). Then the first click is the base point; Move sends its command
-    /// at the second click, Copy collects second points until it is finished.
+    /// A click of a modify tool. For the tools that work on the selection, a click first toggles objects in the
+    /// selection (a click on empty space starts a box) and then sets points. The others click their objects.
     private func clickModify(_ modify: ModifyTool, _ raw: SIMD2<Double>) {
         if modifyChoosingObjects {
             clickSelect(raw, combine: .toggle)
             return
         }
         let point = snapped(raw)
+        if modify.usesSelection {
+            clickModifyPoint(modify, point)
+        } else {
+            clickModifyObject(modify, point)
+        }
+    }
+
+    /// Move, Copy, Rotate, Scale and Mirror: the first click is the base point (the first point of the mirror
+    /// line). Move, Rotate, Scale (after a reference point) and Mirror send their command at the next click; Copy
+    /// collects second points until it is finished.
+    private func clickModifyPoint(_ modify: ModifyTool, _ point: SIMD2<Double>) {
         Task {
             let hit = await modifyHit(at: point, from: modifyBase?.position)
             guard let base = modifyBase else {
@@ -1117,18 +1255,113 @@ final class Workspace: ObservableObject {
                 updatePreview()
                 return
             }
-            switch modify {
-            case .move:
-                await sendModify("MOVE \(selection.references) \(base.text) \(hit.text)")
-            case .copy:
+            if modify == .scale && modifyReference == nil {
+                guard base.position.distance(to: hit.position) > 1e-9 else {
+                    return
+                }
+                modifyReference = ModifyPoint(text: hit.text, position: hit.position)
+                await refresh()
+                updatePreview()
+                return
+            }
+            if modify == .copy {
                 modifySeconds.append(hit.text)
+                await refresh()
+                updatePreview()
+                return
+            }
+            guard let command = pointCommand(modify, base: base, hit: (hit.text, hit.position)) else {
+                return
+            }
+            await sendModify(command)
+        }
+    }
+
+    /// The command of a tool that works on the selection, with `hit` as the newest click. Nil while a click is
+    /// still missing or the click can not make a value (a factor or an angle needs a distance from the base point).
+    private func pointCommand(_ modify: ModifyTool,
+                              base: ModifyPoint,
+                              hit: (text: String, position: SIMD2<Double>)) -> String? {
+        let objects = selection.references
+        switch modify {
+        case .move, .copy:
+            let seconds = (modify == .copy ? modifySeconds : []) + [hit.text]
+            return "\(modify.command) \(objects) \(base.text) " + seconds.joined(separator: " ")
+        case .rotate:
+            let d = hit.position - base.position
+            guard base.position.distance(to: hit.position) > 1e-9 else {
+                return nil
+            }
+            let degrees = atan2(d.y, d.x) * 180 / Double.pi
+            return "ROTATE \(objects) \(base.text) \(Demo.format(degrees))"
+        case .scale:
+            guard let reference = modifyReference else {
+                return nil
+            }
+            let r = base.position.distance(to: reference.position)
+            let t = base.position.distance(to: hit.position)
+            guard r > 1e-9, t > 1e-9 else {
+                return nil
+            }
+            return "SCALE \(objects) \(base.text) \(Demo.format(t / r))"
+        case .mirror:
+            return "MIRROR \(objects) \(base.text) \(hit.text)" + (mirrorErasesOriginals ? " E" : "")
+        default:
+            return nil
+        }
+    }
+
+    /// Offset, Trim, Extend, Fillet and Chamfer: every click is on an object. Offset then wants a click on the
+    /// side (any point); Trim and Extend send at once; Fillet and Chamfer send at the second line.
+    private func clickModifyObject(_ modify: ModifyTool, _ point: SIMD2<Double>) {
+        Task {
+            if modify == .offset, let first = modifyPicks.first {
+                await sendModify("OFFSET \(Demo.format(offsetDistance)) \(first.reference) \(Demo.format(point))")
+                return
+            }
+            let snapshot = await session.snapshot()
+            guard let hit = snapshot.objectReference(at: point,
+                                                     aperture: Workspace.pickAperture,
+                                                     pixelSize: viewPixelSize) else {
+                return
+            }
+            let pick = ModifyPick(reference: hit.text, point: hit.point, entity: hit.entity)
+            switch modify {
+            case .trim, .extend:
+                await sendModify(edgeCommand(modify, object: pick))
+            case .fillet, .chamfer:
+                if let first = modifyPicks.first {
+                    await sendModify(cornerCommand(modify, first, pick))
+                } else {
+                    modifyPicks = [pick]
+                    await refresh()
+                    updatePreview()
+                }
+            default:
+                modifyPicks = [pick]
                 await refresh()
                 updatePreview()
             }
         }
     }
 
+    /// `TRIM #4 #6 #9 30,5`: the selected objects are the edges, the clicked object comes last, then the click.
+    /// With nothing selected no edge is named and every drawn object is one.
+    private func edgeCommand(_ modify: ModifyTool, object: ModifyPick) -> String {
+        let edges = selection.sorted.map { "#\($0)" }.filter { $0 != object.reference }
+        return ([modify.command] + edges + [object.reference, Demo.format(object.point)]).joined(separator: " ")
+    }
+
+    /// `FILLET 10 #4 20,0 #6 60,30` or `CHAMFER 8 8 #4 20,0 #6 60,30`.
+    private func cornerCommand(_ modify: ModifyTool, _ a: ModifyPick, _ b: ModifyPick) -> String {
+        let sizes = modify == .fillet
+            ? Demo.format(filletRadius)
+            : "\(Demo.format(chamferFirst)) \(Demo.format(chamferSecond))"
+        return "\(modify.command) \(sizes) \(a.reference) \(Demo.format(a.point)) \(b.reference) \(Demo.format(b.point))"
+    }
+
     /// Return or a right click: ends the choice of objects, or sends the COPY with the second points so far.
+    /// For the other tools it drops what was clicked so far.
     private func finishModify(_ modify: ModifyTool) async {
         if modifyChoosingObjects {
             guard !selection.isEmpty else {
@@ -1164,13 +1397,22 @@ final class Workspace: ObservableObject {
         updatePreview()
     }
 
-    /// The rubber band of the Move or Copy tool: a ring on the snap in reach, a line from the base point, and
-    /// the command with the cursor as the last second point, previewed in orange.
+    /// The rubber band of a modify tool, in orange.
     private func previewModify(_ modify: ModifyTool, token: Int) async {
         guard let cursor, !modifyChoosingObjects else {
             previewBatches = []
             return
         }
+        if modify.usesSelection {
+            await previewPointModify(modify, cursor: cursor, token: token)
+        } else {
+            await previewObjectModify(modify, cursor: cursor, token: token)
+        }
+    }
+
+    /// Move, Copy, Rotate, Scale, Mirror: a ring on the snap in reach, a line from the base point, and the
+    /// command with the cursor as the newest click.
+    private func previewPointModify(_ modify: ModifyTool, cursor: SIMD2<Double>, token: Int) async {
         let base = modifyBase
         let hit = await modifyHit(at: cursor, from: base?.position)
         guard token == generation else {
@@ -1184,8 +1426,69 @@ final class Workspace: ObservableObject {
         }
         if let base {
             vertices += Demo.segmentVertices(from: base.position, to: hit.position, color: Demo.pickColor)
-            let seconds = (modify == .copy ? modifySeconds : []) + [hit.text]
-            let command = "\(modify.command) \(selection.references) \(base.text) " + seconds.joined(separator: " ")
+            if let reference = modifyReference {
+                vertices += Demo.segmentVertices(from: base.position, to: reference.position, color: Demo.snapColor)
+            }
+            if let command = pointCommand(modify, base: base, hit: (hit.text, hit.position)) {
+                let result = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
+                guard token == generation else {
+                    return
+                }
+                if result.succeeded {
+                    batches += builder.gpuBatches(from: result.batch, color: Demo.previewColor)
+                }
+            }
+        }
+        if let marker = builder.makeBatch(vertices) {
+            batches.append(marker)
+        }
+        previewBatches = batches
+    }
+
+    /// Offset, Trim, Extend, Fillet, Chamfer: the object under the cursor in cyan (the one a click would take),
+    /// an object already clicked in blue, and the command with the cursor as its newest click in orange.
+    private func previewObjectModify(_ modify: ModifyTool, cursor: SIMD2<Double>, token: Int) async {
+        let snapshot = await session.snapshot()
+        guard token == generation else {
+            return
+        }
+        // Offset, once its object is clicked, wants a side and not another object.
+        let wantsObject = !(modify == .offset && !modifyPicks.isEmpty)
+        var hovered: ModifyPick? = nil
+        if wantsObject, let hit = snapshot.objectReference(at: cursor,
+                                                          aperture: Workspace.pickAperture,
+                                                          pixelSize: viewPixelSize) {
+            hovered = ModifyPick(reference: hit.text, point: hit.point, entity: hit.entity)
+        }
+        var batches: [GPUBatch] = []
+        for pick in modifyPicks {
+            if let entity = pick.entity {
+                let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize, origin: .zero, entities: [entity])
+                batches += builder.gpuBatches(from: batch, color: Demo.selectedColor)
+            }
+        }
+        if let entity = hovered?.entity {
+            let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize, origin: .zero, entities: [entity])
+            batches += builder.gpuBatches(from: batch, color: Demo.pickColor)
+        }
+        var command: String? = nil
+        switch modify {
+        case .offset:
+            if let first = modifyPicks.first {
+                command = "OFFSET \(Demo.format(offsetDistance)) \(first.reference) \(Demo.format(cursor))"
+            }
+        case .trim, .extend:
+            if let hovered {
+                command = edgeCommand(modify, object: hovered)
+            }
+        case .fillet, .chamfer:
+            if let first = modifyPicks.first, let hovered {
+                command = cornerCommand(modify, first, hovered)
+            }
+        default:
+            break
+        }
+        if let command {
             let result = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
             guard token == generation else {
                 return
@@ -1193,9 +1496,6 @@ final class Workspace: ObservableObject {
             if result.succeeded {
                 batches += builder.gpuBatches(from: result.batch, color: Demo.previewColor)
             }
-        }
-        if let marker = builder.makeBatch(vertices) {
-            batches.append(marker)
         }
         previewBatches = batches
     }

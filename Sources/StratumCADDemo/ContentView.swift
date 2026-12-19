@@ -310,16 +310,13 @@ struct ContentView: View {
                         .help("Pick a shape, then click on the canvas to draw it")
                     }
                     ToolbarItemGroup {
-                        Toggle(isOn: modifyBinding(.move)) {
-                            Label(ModifyTool.move.title, systemImage: ModifyTool.move.symbol)
+                        ForEach(ModifyTool.allCases) { tool in
+                            Toggle(isOn: modifyBinding(tool)) {
+                                Label(tool.title, systemImage: tool.symbol)
+                            }
+                            .toggleStyle(.button)
+                            .help(tool.help)
                         }
-                        .toggleStyle(.button)
-                        .help("Move: select objects, click a base point, then the second point")
-                        Toggle(isOn: modifyBinding(.copy)) {
-                            Label(ModifyTool.copy.title, systemImage: ModifyTool.copy.symbol)
-                        }
-                        .toggleStyle(.button)
-                        .help("Copy: select objects, click a base point, then one or more second points")
                     }
                     ToolbarItem {
                         Toggle(isOn: $showInfo) {
@@ -461,11 +458,34 @@ struct ContentView: View {
                                 .keyboardShortcut(.return, modifiers: [])
                                 .disabled(workspace.modifySeconds.isEmpty)
                         }
-                        Button("Change objects") { workspace.chooseModifyObjects() }
+                        if modify.usesSelection {
+                            Button("Change objects") { workspace.chooseModifyObjects() }
+                        }
+                    }
+                    switch modify {
+                    case .mirror:
+                        Toggle("Erase originals", isOn: $workspace.mirrorErasesOriginals)
+                            .toggleStyle(.button)
+                    case .offset:
+                        Stepper("Distance: \(Demo.format(workspace.offsetDistance))",
+                                value: $workspace.offsetDistance, in: 0.5...100, step: 0.5)
+                    case .fillet:
+                        Stepper("Radius: \(Demo.format(workspace.filletRadius))",
+                                value: $workspace.filletRadius, in: 0...100, step: 1)
+                    case .chamfer:
+                        Stepper("First: \(Demo.format(workspace.chamferFirst))",
+                                value: $workspace.chamferFirst, in: 0...100, step: 1)
+                        Stepper("Second: \(Demo.format(workspace.chamferSecond))",
+                                value: $workspace.chamferSecond, in: 0...100, step: 1)
+                    case .trim, .extend:
+                        Button("Clear edges") { workspace.clearSelection() }
+                            .disabled(workspace.selection.isEmpty)
+                    default:
+                        EmptyView()
                     }
                     Button("Cancel") { workspace.cancelDrawing() }
                         .keyboardShortcut(.cancelAction)
-                        .disabled(workspace.modifyBase == nil && workspace.selectCorner == nil)
+                        .disabled(!workspace.modifyInProgress)
                     Text(workspace.modifyHint)
                         .font(.caption)
                 }
