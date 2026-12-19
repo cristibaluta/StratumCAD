@@ -50,6 +50,8 @@ extension CAD {
         case circle(center: SIMD2<Double>, radius: Double)
         /// `sweep` is signed: positive is counter-clockwise, negative clockwise.
         case arc(center: SIMD2<Double>, radius: Double, startAngle: Double, sweep: Double)
+        /// A smooth curve through its fit points (see `CAD.Spline`).
+        case spline(Spline)
 
         public var length: Double {
             switch self {
@@ -57,6 +59,7 @@ extension CAD {
             case let .line(s, e): return s.distance(to: e)
             case let .circle(_, r): return 2 * Double.pi * r
             case let .arc(_, r, _, sweep): return r * abs(sweep)
+            case let .spline(s): return s.length
             }
         }
 
@@ -81,17 +84,21 @@ extension CAD {
                     }
                 }
                 return b
+            case let .spline(s):
+                return s.bounds
             }
         }
 
         /// Point at parameter `t`. For lines and arcs, 0 is the start and 1 the end (arcs: by angle).
         /// For circles, `t` runs once around counter-clockwise from the +X direction.
+        /// For splines, `t` gives every piece between two fit points the same share (see `CAD.Spline`).
         public func point(at t: Double) -> SIMD2<Double> {
             switch self {
             case let .point(p): return p
             case let .line(s, e): return s + (e - s) * t
             case let .circle(c, r): return c + SIMD2<Double>.polar(radius: r, angle: 2 * Double.pi * t)
             case let .arc(c, r, a, sweep): return c + SIMD2<Double>.polar(radius: r, angle: a + t * sweep)
+            case let .spline(s): return s.point(at: t)
             }
         }
 
@@ -143,6 +150,9 @@ extension CAD {
                 return ds <= de
                     ? NearestPoint(point: startPt, parameter: 0, distance: ds)
                     : NearestPoint(point: endPt, parameter: 1, distance: de)
+
+            case let .spline(s):
+                return s.nearest(to: p)
             }
         }
 

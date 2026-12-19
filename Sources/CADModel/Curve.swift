@@ -24,7 +24,10 @@ extension CAD {
         case circle(center: ID, radius: Double)
         /// Radius is not stored: it is the distance from the center to the start point.
         case arc(center: ID, start: ID, end: ID, ccw: Bool)
-        // modeled now, drawn later: ellipse, spline, text, hatch, dimension, insert
+        /// A smooth curve through its fit points, in order. Closed means the last point joins back to the
+        /// first, which is not repeated. Needs two points (three when closed).
+        case spline(fit: [ID], isClosed: Bool)
+        // modeled now, drawn later: ellipse, text, hatch, dimension, insert
         case raw(RawRecord)
 
         /// IDs of the points this curve uses.
@@ -34,6 +37,7 @@ extension CAD {
             case let .line(s, e): return [s, e]
             case let .circle(c, _): return [c]
             case let .arc(c, s, e, _): return [c, s, e]
+            case let .spline(fit, _): return fit
             case .raw: return []
             }
         }
@@ -79,6 +83,28 @@ extension CAD {
                     throw ModelError(.invalidCurve, "arc start and end coincide; use a circle")
                 }
 
+            case let .spline(fit, isClosed):
+                let kind = isClosed ? "closed spline" : "spline"
+                let minimum = isClosed ? 3 : 2
+                guard fit.count >= minimum else {
+                    throw ModelError(.invalidCurve, "a \(kind) needs at least \(minimum) fit points, got \(fit.count)")
+                }
+                var positions: [SIMD2<Double>] = []
+                for (index, id) in fit.enumerated() {
+                    positions.append(try Self.need(id, "fit point \(index + 1)", position))
+                }
+                for i in 0..<(positions.count - 1) {
+                    guard !t.coincide(positions[i], positions[i + 1]) else {
+                        throw ModelError(.invalidCurve, "fit points \(i + 1) and \(i + 2) of the \(kind) coincide")
+                    }
+                }
+                if isClosed {
+                    guard !t.coincide(positions[positions.count - 1], positions[0]) else {
+                        throw ModelError(.invalidCurve,
+                                         "the last fit point is on the first, so the closed spline would have a zero-length piece")
+                    }
+                }
+
             case .raw:
                 break
             }
@@ -109,6 +135,15 @@ extension CAD {
                 let a0 = (sp - cp).angle, a1 = (ep - cp).angle
                 let sweep = ccw ? CAD.ccwSweep(from: a0, to: a1) : -CAD.ccwSweep(from: a1, to: a0)
                 return Primitive.arc(center: cp, radius: cp.distance(to: sp), startAngle: a0, sweep: sweep)
+            case let .spline(fit, isClosed):
+                var positions: [SIMD2<Double>] = []
+                for id in fit {
+                    guard let p = position(id) else {
+                        return nil
+                    }
+                    positions.append(p)
+                }
+                return Primitive.spline(Spline(fitPoints: positions, isClosed: isClosed))
             case .raw:
                 return nil
             }

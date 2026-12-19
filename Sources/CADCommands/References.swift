@@ -60,6 +60,9 @@ public enum ReferenceResolver {
         case (.arc, .mid): return try computed(0.5)
         case let (.arc(c, _, _, _), .center): return try existing(c)
         case let (.circle(c, _), .center): return try existing(c)
+        case let (.spline(fit, isClosed), .start) where !isClosed && fit.first != nil: return try existing(fit[0])
+        case let (.spline(fit, isClosed), .end) where !isClosed && fit.last != nil: return try existing(fit[fit.count - 1])
+        case (.spline, .mid): return try computed(0.5)
         case let (.point(p), _): return try existing(p)
         default:
             throw fail("#\(ref.id) has no .\(part.rawValue) point")

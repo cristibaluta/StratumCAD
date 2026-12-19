@@ -380,6 +380,10 @@ enum DocumentDecoder {
                              start: try o.required("start", readID),
                              end: try o.required("end", readID),
                              ccw: try o.required("ccw", readBool))
+            case "spline" where o.members.contains(where: { $0.key == "fit" }):
+                // A spline record from another program has no "fit" list: it falls through to a raw record.
+                curve = .spline(fit: try o.required("fit", readIDList),
+                                isClosed: try o.optional("closed", readBool) ?? false)
             default:
                 isRaw = true
                 curve = .raw(CAD.RawRecord(type: type))      // data is filled in below, after the common keys

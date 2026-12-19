@@ -45,6 +45,8 @@ extension CAD.Primitive {
                 points.append(point(at: Double(i) / Double(n)))
             }
             return CAD.Polyline(points: points, isClosed: false)
+        case let .spline(s):
+            return s.flattened(maxError: maxError)
         }
     }
 

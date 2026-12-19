@@ -124,7 +124,8 @@ public enum CAD {
         case line(start: ID, end: ID)
         case circle(center: ID, radius: Double)
         case arc(center: ID, start: ID, end: ID, ccw: Bool)
-        // modeled now, drawn later: ellipse, spline, text, hatch, dimension, insert
+        case spline(fit: [ID], isClosed: Bool)   // smooth curve through its fit points
+        // modeled now, drawn later: ellipse, text, hatch, dimension, insert
         case raw(RawRecord)          // anything not understood, kept for round trip
     }
 
@@ -263,7 +264,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 
 | Group | Commands (alias) |
 | --- | --- |
-| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, POINT (PO) |
+| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
@@ -403,6 +404,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.4 🟡 | POLYGON (center and radius, inscribed or circumscribed) |
 | 5.5 🟡 | PLINE (lines and arcs, close, path record) |
 | 5.6 🟡 | SLOT (center to center, overall) |
+| 5.7 🟡 | SPLINE (fit points, open or closed) |
 
 Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
 
@@ -488,6 +490,19 @@ SLOT C #3.center #5.center 20 centers given as references are shared, not copied
 ```
 
 Center to center makes a slot one width longer than its points are apart. Overall makes a slot exactly as long as its points are apart, so the distance must be greater than the width (otherwise it is a circle). The width is a length with an optional unit. A slot is two lines and two counter-clockwise half circles that share four corner points, with one closed path record, like a closed `PLINE`. The two arc centers are points of their own; the axis is not stored. IDs come out in a fixed order: four corners (starting on the right of the first center), the two centers, the segments (first line, second arc, second line, first arc), then the path. `createdIDs` lists the segments and then the path. The demo has a Slots group, and its Slot mouse tool takes two clicks, with the width and an Overall toggle in the panel.
+
+Step 5.7 is implemented, with its tests deliberately not written yet (🟡). It draws a fit point spline, like the one in Fusion 360. Syntax:
+
+```text
+SPL 0,0 20,30 50,10 80,40        an open spline through four points
+SPL 0,0 30,30 60,0 30,-30 C      closed: the last point joins back to the first with no corner
+SPL 0,0 @20,20 @20,-20          relative points are measured from the point before them
+SPL #4.end @30,10 @30,-10        starts on an existing point, which the spline shares
+```
+
+The curve passes through every fit point, in the order typed. A spline is one entity, `Curve.spline(fit:isClosed:)`, that lists its fit points by ID, so moving a fit point (or a point shared with a line) reshapes it. It makes no path record. An open spline needs two points and a closed one three; two points in a row must not coincide. IDs come out in a fixed order: the new fit points in the order typed, then the spline. `createdIDs` lists the spline. `#n.start` and `#n.end` name the first and last fit point of an open spline, and `#n.mid` the point halfway along the parameter.
+
+The shape is a centripetal Catmull-Rom spline: one cubic piece between each two neighbouring fit points, with the knot spacing set to the square root of the distance. The tangent direction is continuous at every fit point, and unevenly spaced points do not make it loop or overshoot. An open spline leaves its ends as if it went on straight. `CAD.Spline` turns the fit points into cubic Bézier pieces, which gives exact bounds, nearest point and length (32 chords per piece) and flattening for the render batch with the usual chord error. The native file stores `{"type": "spline", "fit": [ids], "closed": bool}`; a `spline` record without a `fit` list (from another program) is still kept as a raw record. Control-point (CV) splines, tangent handles and fit-point tolerance are not part of this step. The demo has a Splines group, and its Spline mouse tool works like Polyline: click fit points, then Finish or Close.
 
 ### Phase 6. Selection, snapping and the first modify command
 

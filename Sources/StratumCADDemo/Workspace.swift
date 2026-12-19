@@ -49,9 +49,9 @@ enum ArcMode: String, CaseIterable, Identifiable {
 }
 
 /// The shapes that can be drawn with the mouse. Every shape is sent as its own command: LINE, PLINE, RECTANG,
-/// POLYGON, SLOT, POINT, CIRCLE or ARC.
+/// POLYGON, SLOT, POINT, CIRCLE, ARC or SPLINE.
 enum DrawTool: String, CaseIterable, Identifiable {
-    case line, polyline, rectangle, polygon, slot, point, circle, arc
+    case line, polyline, rectangle, polygon, slot, point, circle, arc, spline
 
     var id: String {
         rawValue
@@ -67,6 +67,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .point: "Point"
         case .circle: "Circle"
         case .arc: "Arc"
+        case .spline: "Spline"
         }
     }
 
@@ -80,13 +81,14 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .point: "smallcircle.filled.circle"
         case .circle: "circle"
         case .arc: "circle.bottomhalf.filled"
+        case .spline: "scribble"
         }
     }
 
-    /// How many clicks complete the shape. A line or polyline has no fixed number: it goes on until it is finished.
+    /// How many clicks complete the shape. A line, polyline or spline has no fixed number: it goes on until it is finished.
     var clicksNeeded: Int {
         switch self {
-        case .line, .polyline: return 0
+        case .line, .polyline, .spline: return 0
         case .point: return 1
         case .rectangle, .polygon, .slot, .circle: return 2
         case .arc: return 3
@@ -110,6 +112,8 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case (.circle, 0): "Click the center"
         case (.circle, _): "Click a point on the circle (sets the radius)"
         case (.arc, _): "Pick an arc mode, then click"
+        case (.spline, 0): "Click the first fit point"
+        case (.spline, _): "Click the next fit point | Right-click or Return to finish"
         }
     }
 }
@@ -332,8 +336,8 @@ final class Workspace: ObservableObject {
         pending.append(p)
 
         // A point is complete after one click, an arc after three, the other shapes after two;
-        // a line or polyline goes on until it is finished.
-        if tool != .line && tool != .polyline && pending.count == tool.clicksNeeded {
+        // a line, polyline or spline goes on until it is finished.
+        if tool.clicksNeeded > 0 && pending.count == tool.clicksNeeded {
             guard let command = shapeCommand(tool, pending) else {
                 pending.removeLast()
                 return
@@ -348,16 +352,21 @@ final class Workspace: ObservableObject {
         updatePreview()
     }
 
-    /// Sends the points clicked so far as one LINE or PLINE command, which is one undo step.
-    /// With `close`, the last segment goes back to the first point. Only the line and polyline tools use this.
+    /// Sends the points clicked so far as one LINE, PLINE or SPLINE command, which is one undo step.
+    /// With `close`, the last segment goes back to the first point. Only the line, polyline and spline tools use this.
     func finish(close: Bool = false) async {
-        guard tool == .line || tool == .polyline, pending.count >= 2 else {
+        guard tool == .line || tool == .polyline || tool == .spline, pending.count >= 2 else {
             cancelDrawing()
             return
         }
-        var command = tool == .polyline
-            ? Workspace.plineCommand(pending, arcs: arcFlags)
-            : Workspace.lineCommand(pending)
+        var command: String
+        if tool == .polyline {
+            command = Workspace.plineCommand(pending, arcs: arcFlags)
+        } else if tool == .spline {
+            command = Workspace.splineCommand(pending)
+        } else {
+            command = Workspace.lineCommand(pending)
+        }
         if close && pending.count >= 3 {
             command += " C"
         }
@@ -375,6 +384,10 @@ final class Workspace: ObservableObject {
 
     private static func lineCommand(_ points: [SIMD2<Double>]) -> String {
         "LINE " + points.map { Demo.format($0) }.joined(separator: " ")
+    }
+
+    private static func splineCommand(_ points: [SIMD2<Double>]) -> String {
+        "SPLINE " + points.map { Demo.format($0) }.joined(separator: " ")
     }
 
     /// A PLINE command. `arcs[i]` says whether the segment that ends on `points[i + 1]` is an arc tangent
@@ -435,6 +448,8 @@ final class Workspace: ObservableObject {
             }
             let type = slotOverall ? "O" : "C"
             return "SLOT \(type) \(Demo.format(points[0])) \(Demo.format(points[1])) \(Demo.format(slotWidth))"
+        case .spline:
+            return points.count >= 2 ? Workspace.splineCommand(points) : nil
         case .point:
             guard points.count == 1 else {
                 return nil

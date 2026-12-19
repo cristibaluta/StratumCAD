@@ -11,7 +11,7 @@ extension CAD {
     ///   Colour, linetype and lineweight are already resolved from the layer ("by layer").
     /// - Standalone points (POINT objects) are not lines, so they are listed separately.
     ///
-    /// Points, lines, circles and arcs are drawn. Circles and arcs are flattened into short segments,
+    /// Points, lines, circles, arcs and splines are drawn. Circles, arcs and splines are flattened into short segments,
     /// with the chord error kept under about a quarter of a pixel at `pixelSize`. `undrawn` lists the
     /// visible entities that cannot be drawn (raw records, or a curve with a missing point), so nothing
     /// disappears silently.
@@ -117,7 +117,7 @@ extension CAD {
                     continue
                 case let .line(start, end):
                     polyline = [start, end]
-                case .circle, .arc:
+                case .circle, .arc, .spline:
                     let flat = shape.flattened(maxError: chordError)
                     polyline = flat.points
                     isClosed = flat.isClosed

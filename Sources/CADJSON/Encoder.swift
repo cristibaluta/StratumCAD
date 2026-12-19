@@ -234,6 +234,10 @@ enum DocumentEncoder {
             b.add("start", id(s))
             b.add("end", id(en))
             b.add("ccw", .bool(ccw))
+        case let .spline(fit, isClosed):
+            b.add("type", .string("spline"))
+            b.add("fit", ids(fit))
+            b.add("closed", .bool(isClosed))
         case .raw(let r):
             b.add("type", .string(r.type))
             rawData = r.data

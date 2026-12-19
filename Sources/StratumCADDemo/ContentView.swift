@@ -91,6 +91,21 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Slots)") { DemoSlots().demoUndoRedo() }
                     demoButton("Bad Input (Slots)") { DemoSlots().demoBadInput() }
                 }
+                Section("Splines") {
+                    demoButton("Spline: Open") { DemoSplines().demoOpen() }
+                    demoButton("Spline: Closed") { DemoSplines().demoClosed() }
+                    demoButton("Two and Three Points") { DemoSplines().demoFewPoints() }
+                    demoButton("Relative and Polar (Splines)") { DemoSplines().demoRelativeAndPolar() }
+                    demoButton("Uneven Spacing") { DemoSplines().demoUnevenSpacing() }
+                    demoButton("Spline Compared With Lines") { DemoSplines().demoComparedWithLines() }
+                    demoButton("Spline Flower") { DemoSplines().demoFlower() }
+                    demoButton("Shared Points (Splines)") { DemoSplines().demoSharedPoints() }
+                    demoButton("Circle Centers (Splines)") { DemoSplines().demoCircleCenters() }
+                    demoButton("Start, Mid and End") { DemoSplines().demoReferences() }
+                    demoButton("Inch Input (Splines)") { DemoSplines().demoInches() }
+                    demoButton("Undo and Redo (Splines)") { DemoSplines().demoUndoRedo() }
+                    demoButton("Bad Input (Splines)") { DemoSplines().demoBadInput() }
+                }
                 Section("Polylines") {
                     demoButton("Open and Closed") { DemoPolylines().demoOpenAndClosed() }
                     demoButton("Relative and Polar (Polylines)") { DemoPolylines().demoRelativeAndPolar() }
@@ -247,7 +262,7 @@ struct ContentView: View {
             }
             if let tool = workspace.tool {
                 HStack(spacing: 8) {
-                    if tool == .line || tool == .polyline {
+                    if tool == .line || tool == .polyline || tool == .spline {
                         Button("Finish") { Task { await workspace.finish() } }
                             .keyboardShortcut(.return, modifiers: [])
                             .disabled(workspace.pending.count < 2)
