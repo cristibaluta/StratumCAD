@@ -118,6 +118,44 @@ enum DrawTool: String, CaseIterable, Identifiable {
     }
 }
 
+/// The tools of the title bar that change objects that are already drawn. Each one is sent as its own command:
+/// MOVE or COPY, with the selected objects, a base point and the second point or points.
+enum ModifyTool: String, CaseIterable, Identifiable {
+    case move, copy
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .move: "Move"
+        case .copy: "Copy"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .move: "arrow.up.and.down.and.arrow.left.and.right"
+        case .copy: "plus.square.on.square"
+        }
+    }
+
+    var command: String {
+        switch self {
+        case .move: "MOVE"
+        case .copy: "COPY"
+        }
+    }
+}
+
+/// A point clicked for MOVE or COPY: the command text of the click (`#11.center`, or `x,y` when nothing was
+/// in reach) and where it is.
+struct ModifyPoint: Equatable {
+    let text: String
+    let position: SIMD2<Double>
+}
+
 /// The cursor position for the status line. It is its own object so that moving the mouse only
 /// redraws the small label that shows it, not the whole window.
 @MainActor
@@ -177,8 +215,38 @@ final class Workspace: ObservableObject {
                 selecting = false
                 snapping = false
             }
+            if tool != nil && modifyTool != nil {
+                modifyTool = nil
+            }
         }
     }
+    /// The Move or Copy tool of the title bar (step 7.1). It works on the selection: with nothing selected the
+    /// clicks choose the objects, then one click sets the base point and one or more set the second points.
+    @Published var modifyTool: ModifyTool? = nil {
+        didSet {
+            guard modifyTool != oldValue else {
+                return
+            }
+            if modifyTool != nil {
+                tool = nil
+                picking = false
+                selecting = false
+                snapping = false
+            }
+            modifyChoosing = false
+            cancelDrawing()
+            readout.pick = nil
+            Task {
+                await refresh()
+            }
+        }
+    }
+    /// The tool is asking for objects even though some are selected ("Change objects").
+    @Published private(set) var modifyChoosing = false
+    /// The base point of the Move or Copy tool, once it was clicked.
+    @Published private(set) var modifyBase: ModifyPoint? = nil
+    /// The second points of Copy clicked so far, as command text. Move sends its command at the first one.
+    @Published private(set) var modifySeconds: [String] = []
     /// The Pick tool: the mouse finds the nearest object instead of drawing (step 6.2).
     @Published var picking = false {
         didSet {
@@ -187,6 +255,7 @@ final class Workspace: ObservableObject {
             }
             if picking {
                 tool = nil
+                modifyTool = nil
                 selecting = false
                 snapping = false
             }
@@ -207,6 +276,7 @@ final class Workspace: ObservableObject {
             }
             if selecting {
                 tool = nil
+                modifyTool = nil
                 picking = false
                 snapping = false
             }
@@ -226,6 +296,7 @@ final class Workspace: ObservableObject {
             }
             if snapping {
                 tool = nil
+                modifyTool = nil
                 picking = false
                 selecting = false
             }
@@ -257,6 +328,30 @@ final class Workspace: ObservableObject {
     @Published var slotOverall = false
     var drawing: Bool {
         tool != nil
+    }
+    /// True while the Move or Copy tool is waiting for the objects: nothing is selected, or "Change objects" was pressed.
+    var modifyChoosingObjects: Bool {
+        modifyTool != nil && (selection.isEmpty || modifyChoosing)
+    }
+    /// What the Move or Copy tool wants next.
+    var modifyHint: String {
+        guard let modifyTool else {
+            return ""
+        }
+        if modifyChoosingObjects {
+            return "Click objects to add or remove them, or two corners for a box | Return when done"
+        }
+        if modifyBase == nil {
+            return "Click the base point (it snaps to ends, middles and centers)"
+        }
+        switch modifyTool {
+        case .move:
+            return "Click the second point"
+        case .copy:
+            return modifySeconds.isEmpty
+                ? "Click the second point of the first copy"
+                : "Click another second point | Right-click or Return to finish"
+        }
     }
     @Published var snapToGrid = false
     @Published private(set) var pending: [SIMD2<Double>] = []
@@ -405,6 +500,18 @@ final class Workspace: ObservableObject {
                 .init("Objects", "\(selection.count)"),
                 .init("References", selection.isEmpty ? "none" : Workspace.shortened(selection.references))
             ]))
+        }
+        if let modifyTool {
+            var rows: [DemoInfo.Row] = [
+                .init("Objects", selection.isEmpty ? "none" : Workspace.shortened(selection.references))
+            ]
+            if let modifyBase {
+                rows.append(.init("Base point", modifyBase.text))
+            }
+            if !modifySeconds.isEmpty {
+                rows.append(.init("Second points", Workspace.shortened(modifySeconds.joined(separator: " "))))
+            }
+            blocks.append(DemoInfo.Block(title: modifyTool.title, rows: rows))
         }
         if let pickBlock {
             blocks.append(pickBlock)
@@ -756,7 +863,7 @@ final class Workspace: ObservableObject {
     private func updateSelectHover() {
         pickGeneration += 1
         let token = pickGeneration
-        guard selecting, let cursor else {
+        guard selecting || modifyChoosingObjects, let cursor else {
             previewBatches = []
             readout.pick = nil
             return
@@ -790,16 +897,17 @@ final class Workspace: ObservableObject {
 
     /// A click of the Select tool: on an object it selects it, on empty space it starts a rectangle,
     /// and with a rectangle started it ends it. The result is combined as `selectCombine` says.
-    private func clickSelect(_ point: SIMD2<Double>) {
+    private func clickSelect(_ point: SIMD2<Double>, combine: CAD.SelectionCombine? = nil) {
         let pixelSize = viewPixelSize
+        let how = combine ?? selectCombine
         Task {
             let snapshot = await session.snapshot()
             if let corner = selectCorner {
                 selectCorner = nil
-                selection.apply(snapshot.select(dragFrom: corner, to: point), selectCombine)
+                selection.apply(snapshot.select(dragFrom: corner, to: point), how)
                 previewBatches = []
             } else if let hit = snapshot.pick(at: point, aperture: Workspace.pickAperture, pixelSize: pixelSize) {
-                selection.apply(hit, selectCombine)
+                selection.apply(hit, how)
             } else {
                 selectCorner = point
             }
@@ -879,7 +987,7 @@ final class Workspace: ObservableObject {
         readout.point = cursor
         if snapping {
             updateSnapHover()
-        } else if selecting {
+        } else if selecting || modifyChoosingObjects {
             updateSelectHover()
         } else if picking {
             updatePick()
@@ -899,6 +1007,10 @@ final class Workspace: ObservableObject {
         }
         if picking {
             clickPick(point)
+            return
+        }
+        if let modifyTool {
+            clickModify(modifyTool, point)
             return
         }
         guard let tool else {
@@ -933,6 +1045,10 @@ final class Workspace: ObservableObject {
     /// Sends the points clicked so far as one LINE, PLINE or SPLINE command, which is one undo step.
     /// With `close`, the last segment goes back to the first point. Only the line, polyline and spline tools use this.
     func finish(close: Bool = false) async {
+        if let modifyTool {
+            await finishModify(modifyTool)
+            return
+        }
         guard tool == .line || tool == .polyline || tool == .spline, pending.count >= 2 else {
             cancelDrawing()
             return
@@ -958,7 +1074,130 @@ final class Workspace: ObservableObject {
         selectCorner = nil
         pending = []
         arcFlags = []
+        modifyBase = nil
+        modifySeconds = []
         previewBatches = []
+    }
+
+    // MARK: - Move and Copy
+
+    /// The text and place of a click for MOVE or COPY: the best snap in reach as the library writes it
+    /// (`#11.center`), or the click itself as coordinates.
+    private func modifyHit(at point: SIMD2<Double>,
+                           from origin: SIMD2<Double>?) async -> (text: String, position: SIMD2<Double>, kind: CAD.SnapKind?) {
+        let click = await session.pointReference(at: point,
+                                                 aperture: CAD.defaultSnapAperture,
+                                                 pixelSize: viewPixelSize,
+                                                 from: origin,
+                                                 kinds: snapKinds)
+        guard let click else {
+            return (Demo.format(point), point, nil)
+        }
+        var kind: CAD.SnapKind? = nil
+        if case .snap(let found) = click.source {
+            kind = found
+        }
+        return (click.text, click.point, kind)
+    }
+
+    /// A click of the Move or Copy tool. While objects are being chosen it toggles them in the selection (a
+    /// click on empty space starts a box). Then the first click is the base point; Move sends its command
+    /// at the second click, Copy collects second points until it is finished.
+    private func clickModify(_ modify: ModifyTool, _ raw: SIMD2<Double>) {
+        if modifyChoosingObjects {
+            clickSelect(raw, combine: .toggle)
+            return
+        }
+        let point = snapped(raw)
+        Task {
+            let hit = await modifyHit(at: point, from: modifyBase?.position)
+            guard let base = modifyBase else {
+                modifyBase = ModifyPoint(text: hit.text, position: hit.position)
+                await refresh()
+                updatePreview()
+                return
+            }
+            switch modify {
+            case .move:
+                await sendModify("MOVE \(selection.references) \(base.text) \(hit.text)")
+            case .copy:
+                modifySeconds.append(hit.text)
+                await refresh()
+                updatePreview()
+            }
+        }
+    }
+
+    /// Return or a right click: ends the choice of objects, or sends the COPY with the second points so far.
+    private func finishModify(_ modify: ModifyTool) async {
+        if modifyChoosingObjects {
+            guard !selection.isEmpty else {
+                return
+            }
+            modifyChoosing = false
+            cancelDrawing()
+            await refresh()
+            updatePreview()
+            return
+        }
+        if modify == .copy, let base = modifyBase, !modifySeconds.isEmpty {
+            await sendModify("COPY \(selection.references) \(base.text) " + modifySeconds.joined(separator: " "))
+            return
+        }
+        cancelDrawing()
+        await refresh()
+    }
+
+    /// Goes back to choosing the objects, with the selection as it is.
+    func chooseModifyObjects() {
+        modifyChoosing = true
+        cancelDrawing()
+        Task {
+            await refresh()
+        }
+    }
+
+    private func sendModify(_ command: String) async {
+        cancelDrawing()
+        await send(command)
+        await refresh()
+        updatePreview()
+    }
+
+    /// The rubber band of the Move or Copy tool: a ring on the snap in reach, a line from the base point, and
+    /// the command with the cursor as the last second point, previewed in orange.
+    private func previewModify(_ modify: ModifyTool, token: Int) async {
+        guard let cursor, !modifyChoosingObjects else {
+            previewBatches = []
+            return
+        }
+        let base = modifyBase
+        let hit = await modifyHit(at: cursor, from: base?.position)
+        guard token == generation else {
+            return
+        }
+        let radius = CAD.defaultSnapAperture * viewPixelSize
+        var vertices: [RenderVertex] = []
+        var batches: [GPUBatch] = []
+        if let kind = hit.kind {
+            vertices += Demo.snapMarkerVertices(kind: kind, at: hit.position, size: radius * 0.4, color: Demo.snapColor)
+        }
+        if let base {
+            vertices += Demo.segmentVertices(from: base.position, to: hit.position, color: Demo.pickColor)
+            let seconds = (modify == .copy ? modifySeconds : []) + [hit.text]
+            let command = "\(modify.command) \(selection.references) \(base.text) " + seconds.joined(separator: " ")
+            let result = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
+            guard token == generation else {
+                return
+            }
+            if result.succeeded {
+                batches += builder.gpuBatches(from: result.batch, color: Demo.previewColor)
+            }
+        }
+        if let marker = builder.makeBatch(vertices) {
+            batches.append(marker)
+        }
+        previewBatches = batches
     }
 
     private static func lineCommand(_ points: [SIMD2<Double>]) -> String {
@@ -1068,6 +1307,10 @@ final class Workspace: ObservableObject {
             while previewDirty {
                 previewDirty = false
                 let token = generation
+                if let modifyTool {
+                    await previewModify(modifyTool, token: token)
+                    continue
+                }
                 guard let tool, let cursor, !pending.isEmpty || tool == .point,
                       let command = shapeCommand(tool, pending + [cursor]) else {
                     previewBatches = []

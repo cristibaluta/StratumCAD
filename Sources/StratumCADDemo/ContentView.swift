@@ -272,6 +272,18 @@ struct ContentView: View {
                         .pickerStyle(.segmented)
                         .help("Pick a shape, then click on the canvas to draw it")
                     }
+                    ToolbarItemGroup {
+                        Toggle(isOn: modifyBinding(.move)) {
+                            Label(ModifyTool.move.title, systemImage: ModifyTool.move.symbol)
+                        }
+                        .toggleStyle(.button)
+                        .help("Move: select objects, click a base point, then the second point")
+                        Toggle(isOn: modifyBinding(.copy)) {
+                            Label(ModifyTool.copy.title, systemImage: ModifyTool.copy.symbol)
+                        }
+                        .toggleStyle(.button)
+                        .help("Copy: select objects, click a base point, then one or more second points")
+                    }
                     ToolbarItem {
                         Toggle(isOn: $showInfo) {
                             Label("Info", systemImage: "info.circle")
@@ -400,6 +412,27 @@ struct ContentView: View {
                         .font(.caption)
                 }
             }
+            if let modify = workspace.modifyTool {
+                HStack(spacing: 8) {
+                    if workspace.modifyChoosingObjects {
+                        Button("Done") { Task { await workspace.finish() } }
+                            .keyboardShortcut(.return, modifiers: [])
+                            .disabled(workspace.selection.isEmpty)
+                    } else {
+                        if modify == .copy {
+                            Button("Finish") { Task { await workspace.finish() } }
+                                .keyboardShortcut(.return, modifiers: [])
+                                .disabled(workspace.modifySeconds.isEmpty)
+                        }
+                        Button("Change objects") { workspace.chooseModifyObjects() }
+                    }
+                    Button("Cancel") { workspace.cancelDrawing() }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(workspace.modifyBase == nil && workspace.selectCorner == nil)
+                    Text(workspace.modifyHint)
+                        .font(.caption)
+                }
+            }
             CursorLabel(readout: workspace.readout)
             Text("Controls: Drag to Pan | Shift + Drag to Orbit | Scroll to Zoom")
                 .font(.caption)
@@ -408,6 +441,11 @@ struct ContentView: View {
         .background(.ultraThinMaterial)
         .cornerRadius(6)
         .padding()
+    }
+
+    private func modifyBinding(_ tool: ModifyTool) -> Binding<Bool> {
+        Binding(get: { workspace.modifyTool == tool },
+                set: { workspace.modifyTool = $0 ? tool : nil })
     }
 
     private func snapKindBinding(_ kind: CAD.SnapKind) -> Binding<Bool> {
