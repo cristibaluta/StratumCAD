@@ -11,9 +11,10 @@ extension CAD {
     ///   Colour, linetype and lineweight are already resolved from the layer ("by layer").
     /// - Standalone points (POINT objects) are not lines, so they are listed separately.
     ///
-    /// Points, lines and circles are drawn. A circle is flattened into short segments, with the chord
-    /// error kept under about a quarter of a pixel at `pixelSize`. Arcs are flattened with step 5.2;
-    /// until then their IDs are listed in `undrawn`, so nothing disappears silently.
+    /// Points, lines, circles and arcs are drawn. Circles and arcs are flattened into short segments,
+    /// with the chord error kept under about a quarter of a pixel at `pixelSize`. `undrawn` lists the
+    /// visible entities that cannot be drawn (raw records, or a curve with a missing point), so nothing
+    /// disappears silently.
     public struct RenderBatch: Sendable, Equatable {
         public struct Run: Sendable, Equatable {
             public var entity: ID
@@ -116,13 +117,10 @@ extension CAD {
                     continue
                 case let .line(start, end):
                     polyline = [start, end]
-                case .circle:
+                case .circle, .arc:
                     let flat = shape.flattened(maxError: chordError)
                     polyline = flat.points
                     isClosed = flat.isClosed
-                case .arc:
-                    undrawn.append(id)      // flattened in step 5.2
-                    continue
                 }
 
                 let first = UInt32(vertices.count)

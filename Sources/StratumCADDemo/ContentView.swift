@@ -45,6 +45,26 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Circles)") { DemoCircles().demoUndoRedo() }
                     demoButton("Bad Input (Circles)") { DemoCircles().demoBadInput() }
                 }
+                Section("Arcs") {
+                    demoButton("Arc: Three Points") { DemoArcs().demoThreePoints() }
+                    demoButton("Arc: Start, Center, End") { DemoArcs().demoStartCenterEnd() }
+                    demoButton("Shared End Points (Arcs)") { DemoArcs().demoSharedEndpoints() }
+                    demoButton("Arc From a Line (Center)") { DemoArcs().demoCenterFromReferences() }
+                    demoButton("Slot From Lines and Arcs") { DemoArcs().demoSlot() }
+                    demoButton("Rainbow") { DemoArcs().demoRainbow() }
+                    demoButton("Inch Input (Arcs)") { DemoArcs().demoInches() }
+                    demoButton("Undo and Redo (Arcs)") { DemoArcs().demoUndoRedo() }
+                    demoButton("Bad Input (Arcs)") { DemoArcs().demoBadInput() }
+                }
+                Section("Rectangles") {
+                    demoButton("Rectangle: Two Corners") { DemoRectangles().demoTwoCorners() }
+                    demoButton("Rectangle: Width and Height") { DemoRectangles().demoWidthAndHeight() }
+                    demoButton("Shared Corners (Rectangles)") { DemoRectangles().demoSharedCorners() }
+                    demoButton("Inch Input (Rectangles)") { DemoRectangles().demoInches() }
+                    demoButton("Nested Squares") { DemoRectangles().demoNested() }
+                    demoButton("Undo and Redo (Rectangles)") { DemoRectangles().demoUndoRedo() }
+                    demoButton("Bad Input (Rectangles)") { DemoRectangles().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }

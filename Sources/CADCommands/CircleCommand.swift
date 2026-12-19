@@ -50,8 +50,8 @@ struct CircleCommand: CADCommand {
         let curve = CAD.Curve.circle(center: centerID, radius: input.radius)
         try tx.apply(.addEntity(id: id, CAD.Entity(curve: curve, layer: layer)))
 
-        let message = "Circle #\(id): center \(Self.text(input.center.position.x)),"
-            + "\(Self.text(input.center.position.y)), radius \(Self.text(input.radius))"
+        let message = "Circle #\(id): center \(NumberText.format(input.center.position.x)),"
+            + "\(NumberText.format(input.center.position.y)), radius \(NumberText.format(input.radius))"
         return CommandOutput(messages: [message], createdIDs: [id])
     }
 
@@ -126,17 +126,5 @@ struct CircleCommand: CADCommand {
         }
         try cursor.expectEnd()
         return Input(center: center, radius: isDiameter ? value / 2 : value)
-    }
-
-    /// Up to four decimals, a point as the separator, no trailing zeros.
-    private static func text(_ v: Double) -> String {
-        var s = String(format: "%.4f", v)
-        while s.hasSuffix("0") {
-            s.removeLast()
-        }
-        if s.hasSuffix(".") {
-            s.removeLast()
-        }
-        return (s == "-0" || s.isEmpty) ? "0" : s
     }
 }

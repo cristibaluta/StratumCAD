@@ -10,10 +10,10 @@
 import SwiftUI
 import StratumCAD
 
-/// The shapes that can be drawn with the mouse. Points and circles are sent as POINT and CIRCLE;
-/// the library has no RECTANG or POLYGON yet, so those are sent as one closed LINE command (`C`).
+/// The shapes that can be drawn with the mouse. Points, rectangles, circles and arcs are sent as POINT,
+/// RECTANG, CIRCLE and ARC; the library has no POLYGON yet, so that is sent as one closed LINE command (`C`).
 enum DrawTool: String, CaseIterable, Identifiable {
-    case line, rectangle, polygon, point, circle
+    case line, rectangle, polygon, point, circle, arc
 
     var id: String {
         rawValue
@@ -26,6 +26,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .polygon: "Polygon"
         case .point: "Point"
         case .circle: "Circle"
+        case .arc: "Arc"
         }
     }
 
@@ -36,6 +37,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .polygon: "hexagon"
         case .point: "smallcircle.filled.circle"
         case .circle: "circle"
+        case .arc: "circle.bottomhalf.filled"
         }
     }
 
@@ -45,6 +47,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .line: return 0
         case .point: return 1
         case .rectangle, .polygon, .circle: return 2
+        case .arc: return 3
         }
     }
 
@@ -60,6 +63,9 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case (.point, _): "Click the location of the point"
         case (.circle, 0): "Click the center"
         case (.circle, _): "Click a point on the circle (sets the radius)"
+        case (.arc, 0): "Click the start point"
+        case (.arc, 1): "Click a point on the arc"
+        case (.arc, _): "Click the end point"
         }
     }
 }
@@ -269,7 +275,8 @@ final class Workspace: ObservableObject {
         }
         pending.append(p)
 
-        // A point is complete after one click, the other shapes after two; a line goes on until it is finished.
+        // A point is complete after one click, an arc after three, the other shapes after two;
+        // a line goes on until it is finished.
         if tool != .line && pending.count == tool.clicksNeeded {
             guard let command = shapeCommand(tool, pending) else {
                 pending.removeLast()
@@ -326,8 +333,7 @@ final class Workspace: ObservableObject {
             guard abs(a.x - b.x) > 1e-9, abs(a.y - b.y) > 1e-9 else {
                 return nil
             }
-            let corners = [a, SIMD2(b.x, a.y), b, SIMD2(a.x, b.y)]
-            return Workspace.lineCommand(corners) + " C"
+            return "RECTANG \(Demo.format(a)) \(Demo.format(b))"
         case .polygon:
             guard points.count == 2, polygonSides >= 3 else {
                 return nil
@@ -358,6 +364,15 @@ final class Workspace: ObservableObject {
                 return nil
             }
             return "CIRCLE \(Demo.format(points[0])) \(Demo.format(radius))"
+        case .arc:
+            // With two points so far the rubber band is the line to the cursor.
+            if points.count == 2 {
+                return Workspace.lineCommand(points)
+            }
+            guard points.count == 3 else {
+                return nil
+            }
+            return "ARC " + points.map { Demo.format($0) }.joined(separator: " ")
         }
     }
 
