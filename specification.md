@@ -601,7 +601,7 @@ Ordered from easiest to hardest. Each has a transcript test with undo.
 | 7.1 🟡 | MOVE, COPY |
 | 7.2 🟡 | ROTATE, SCALE, MIRROR |
 | 7.3 🟡 | OFFSET |
-| 7.4 | TRIM, EXTEND |
+| 7.4 🟡 | TRIM, EXTEND |
 | 7.5 | FILLET, CHAMFER |
 
 Step 7.1 is implemented, with its tests deliberately not written yet (🟡). Both commands take the objects as leading `#12` references (a polyline or slot is taken whole when any one of its segments is named, as in ERASE), then a base point, then the second point (COPY takes one or more):
@@ -653,6 +653,26 @@ The distance is a length above zero. The side point must not be on the object, n
 The copy has points of its own, the same layer, color, linetype and lineweight, and a path record when a path was offset. IDs come out in a fixed order: the points of the new path, the centers of its arcs, its segments, then the path. `createdIDs` lists the new entities and the path. The link to the original, with one editable distance, arrives with phase 9, when constraints can exist. One `OFFSET` is one undo step.
 
 The demo's Modify group has Offset a Line, a Circle, an Arc, a Polyline, a Closed Polyline, Tangent Arcs and a Slot, Offset and Undo, and Bad Input (Offset).
+
+Step 7.4 is implemented, with its tests deliberately not written yet (🟡). Both commands take the boundary edges as leading `#12` references, then the object, then a point; the last leading reference is the object, so the edges are the ones before it:
+
+```text
+TRIM #4 #6 #9 30,5            edges #4 and #6, object #9: the part of #9 nearest to 30,5 goes
+TR #9 30,5                    no edges named: every other drawn object is an edge
+TRIM #4 #9 30,5 #10 5,5       two objects, each with its own point
+EXTEND #4 #6 #9 55,0          the end of #9 nearest to 55,0 runs on to the first edge it meets
+EX #9 55,0                    no edges named
+```
+
+The point is a position, written as coordinates or as `#12.end`; a bare `#12` after an object would be read as one more object. With no edges named, every line, circle and arc that is drawn is an edge (not hidden, and not on a hidden or frozen layer); edges that are named are used even when hidden or locked, since an edge is not changed. A path named by one of its segments gives all of its segments as edges. An object is never an edge for itself. Points, splines and raw records are refused as edges when named, and left out when every object is an edge; splines are not covered because intersections with a spline are not (step 6.1). The edges are taken from the document as it is when each object is worked on, so objects in one command are changed one after the other.
+
+TRIM cuts out the part of the object nearest to the point. The part runs between the nearest crossings with the edges on each side of the point, or to the end of the object where there is no crossing on that side; a crossing at the very end of the object (within the join tolerance) does not count. A line or arc that loses an end part gets a new end point on the edge. A part between two crossings leaves two pieces: the first keeps the object and its ID, the second is a new object with the same layer, color, linetype, lineweight and flags, and `createdIDs` lists it. A circle needs two crossings and becomes the arc that is left, running counter-clockwise from the crossing after the part to the crossing before it; the center point stays. An object that crosses no edge is refused. Where an edge runs over the object (collinear lines, arcs on one circle) the ends of the shared stretch count as crossings.
+
+EXTEND lengthens the end of a line or arc that is nearest to the point. A line goes on in a straight line; an arc goes on round its own circle, in the direction it runs, and never past the start it began from. Both stop at the first edge they meet. The edge is not extended itself: it must be where the object arrives, so a line edge that is too short is not reached. An edge that the end already touches is passed over, and the end goes on to the next one. The new end of an arc is put on its circle. An end with no edge in its way is refused.
+
+EXTEND refuses a circle, which has no ends. Both refuse points, splines, raw records, the segments of a polyline or slot (a path is one object, and changing one of its segments would break the path record; TRIM and EXTEND of paths are not covered yet) and objects on a locked layer. The ends that are made are new points: an old end point that no object and no constraint uses any more is removed, and one that another object shares stays with that object, so nothing else is dragged along (the corner of a rectangle stays where it is for the neighbouring side). IDs come out in a fixed order: the new points in the order along the object (for a trimmed circle, the start of the arc and then its end), then the new piece of a split. Several objects in one command are done in the order typed, and a failure anywhere changes nothing. One command is one undo step. The constraint policy in the table above (keep what is on the surviving parts, constrain the new ends to the boundary) arrives with phase 9, when constraints can exist.
+
+The demo's Modify group has Trim the Ends and the Middle of a Line, Trim with All Objects as Edges, Trim and Shared Points, Trim a Circle and an Arc, Extend a Line and an Arc, Extend and Shared Points, Trim, Extend, Undo, and Bad Input (Trim, Extend).
 
 ### Phase 8. Layers and properties
 

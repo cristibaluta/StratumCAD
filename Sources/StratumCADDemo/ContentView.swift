@@ -169,6 +169,17 @@ struct ContentView: View {
                     demoButton("Offset a Slot") { DemoModify().demoOffsetSlot() }
                     demoButton("Offset and Undo") { DemoModify().demoOffsetUndo() }
                     demoButton("Bad Input (Offset)") { DemoModify().demoBadOffset() }
+                    demoButton("Trim the Ends of a Line") { DemoModify().demoTrimEnds() }
+                    demoButton("Trim the Middle of a Line") { DemoModify().demoTrimMiddle() }
+                    demoButton("Trim with All Objects as Edges") { DemoModify().demoTrimAllEdges() }
+                    demoButton("Trim and Shared Points") { DemoModify().demoTrimShared() }
+                    demoButton("Trim a Circle") { DemoModify().demoTrimCircle() }
+                    demoButton("Trim an Arc") { DemoModify().demoTrimArc() }
+                    demoButton("Extend a Line") { DemoModify().demoExtendLine() }
+                    demoButton("Extend an Arc") { DemoModify().demoExtendArc() }
+                    demoButton("Extend and Shared Points") { DemoModify().demoExtendShared() }
+                    demoButton("Trim, Extend, Undo") { DemoModify().demoTrimExtendUndo() }
+                    demoButton("Bad Input (Trim, Extend)") { DemoModify().demoBadTrimExtend() }
                 }
                 Section("References") {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }

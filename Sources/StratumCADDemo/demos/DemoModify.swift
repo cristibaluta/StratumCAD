@@ -306,4 +306,132 @@ class DemoModify: Demo {
             "OFFSET 15 #15 120,10"            // the 20 high rectangle would fold back
         ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the four objects drawn first are in the document")
     }
+
+    // MARK: - Step 7.4: TRIM and EXTEND
+
+    /// The point says which part goes; it is bounded by the nearest edge, so an end part is cut off at the edge.
+    func demoTrimEnds() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 100,0",                 // points #2 and #3, line #4
+            "LINE 30,-20 30,20",              // points #5 and #6, line #7: the first edge
+            "LINE 70,-20 70,20",              // points #8 and #9, line #10: the second edge
+            "TRIM #7 #10 #4 10,0",            // the start goes: a new end point #11 on the first edge, #2 is gone
+            "TRIM #7 #10 #4 90,0"             // the end goes: a new end point #12 on the second edge, #3 is gone
+        ], shows: "TRIM takes the edges, the object and a point: the part of line #4 nearest to the point goes, as far as the first edge on that side; after both commands #4 runs from one edge to the other, with new end points on them")
+    }
+
+    /// A part between two edges goes, and the object is split in two.
+    func demoTrimMiddle() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 100,0",                 // points #2 and #3, line #4
+            "LINE 30,-20 30,20",              // points #5 and #6, line #7
+            "LINE 70,-20 70,20",              // points #8 and #9, line #10
+            "TRIM #7 #10 #4 50,0"             // new points #11 and #12, and the new line #13
+        ], shows: "the part of line #4 between the two edges goes: #4 keeps the first piece, ending at a new point on the first edge, and the second piece is the new line #13, which keeps the old end point")
+    }
+
+    /// With no edges named, every other drawn object is an edge.
+    func demoTrimAllEdges() -> Demo.DemoResult {
+        result([
+            "REC 0,0 60,40",                  // corners #2 to #5, lines #6 to #9
+            "LINE -20,20 80,20",              // points #10 and #11, line #12
+            "TRIM #12 70,20",                 // the part beyond the right side goes: new point #13
+            "TRIM #12 -10,20"                 // and the part beyond the left side: new point #14
+        ], shows: "TRIM #12 70,20 names no edges, so the four sides of the rectangle are the edges; the line is cut back to the sides, and what is left is the part inside the rectangle")
+    }
+
+    /// A point that another object shares stays with that object.
+    func demoTrimShared() -> Demo.DemoResult {
+        result([
+            "REC 0,0 60,40",                  // corners #2 to #5, lines #6 to #9: #7 is the right side
+            "LINE -20,20 80,20",              // points #10 and #11, line #12
+            "TRIM #12 #7 60,5"                // the lower half of the right side goes: new point #13
+        ], shows: "the right side #7 loses its lower half, and its lower corner #3 is also the end of the bottom side, so the corner stays where it is for the bottom side and #7 gets a new end point on the line")
+    }
+
+    /// A circle needs two crossings, and what is left is an arc. A second trim splits the arc.
+    func demoTrimCircle() -> Demo.DemoResult {
+        result([
+            "CIRCLE 0,0 30",                  // center #2, circle #3
+            "LINE -40,-10 40,-10",            // points #4 and #5, line #6
+            "LINE -40,10 40,10",              // points #7 and #8, line #9
+            "TRIM #6 #9 #3 -35,0",            // the cap on the left goes: #3 is now an arc (new points #10 and #11)
+            "TRIM #6 #9 #3 35,0"              // the cap on the right goes: new points #12 and #13, new arc #14
+        ], shows: "the circle is cut where the two lines cross it: the cap on the left goes and the circle becomes an arc; trimming the cap on the right splits that arc, so the circle ends up as two arcs, one above and one below the lines")
+    }
+
+    /// An arc loses its end part, with a new end point on the edge.
+    func demoTrimArc() -> Demo.DemoResult {
+        result([
+            "ARC 0,0 20,20 40,0",             // start #2, center #3 (20,0), end #4, arc #5
+            "LINE 20,-10 20,30",              // points #6 and #7, line #8
+            "TRIM #8 #5 5,5"                  // the part left of the line goes: new point #9 at the top of the arc
+        ], shows: "the vertical line crosses the arc at its top; the part of the arc on the side of the point goes and the arc keeps its center and its direction, now starting at a new point on the line")
+    }
+
+    /// A line grows at the end nearest to the point until it meets an edge.
+    func demoExtendLine() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 40,0",                  // points #2 and #3, line #4
+            "LINE -30,-30 -30,30",            // points #5 and #6, line #7: the edge on the left
+            "LINE 70,-30 70,30",              // points #8 and #9, line #10: the edge on the right
+            "EXTEND #7 #10 #4 -5,0",          // the start is nearest: a new point #11 on the left edge
+            "EXTEND #7 #10 #4 45,0"           // the end is nearest: a new point #12 on the right edge
+        ], shows: "EXTEND takes the edges, the object and a point near the end that grows; line #4 goes on in a straight line to the first edge it meets, once at each end")
+    }
+
+    /// An arc goes on round its own circle.
+    func demoExtendArc() -> Demo.DemoResult {
+        result([
+            "ARC 0,0 20,20 40,0",             // start #2, center #3 (20,0), end #4, arc #5
+            "LINE -20,-10 60,-10",            // points #6 and #7, line #8: the edge below the arc
+            "EXTEND #8 #5 45,0",              // the end runs on round the circle: new point #9
+            "EXTEND #8 #5 -5,0"               // the start runs on the other way: new point #10
+        ], shows: "the half circle goes on round its circle at both ends until it meets the line; the center and the direction stay, and the new ends are on the line")
+    }
+
+    /// With no edges named, every other drawn object is an edge, and one the end already touches is passed over.
+    func demoExtendShared() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "LINE #4.end @0,40",              // new point #5, line #6 (shares #3 with #4)
+            "LINE 90,-20 90,60",              // points #7 and #8, line #9
+            "EXTEND #4 60,0"                  // new point #10 on #9; #3 stays, because #6 uses it
+        ], shows: "the end of line #4 already touches line #6, which is passed over, so #4 runs on to line #9; the old end #3 is the lower end of #6, so it stays there and #4 gets a new end point")
+    }
+
+    /// Each TRIM and EXTEND is one undo step.
+    func demoTrimExtendUndo() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 100,0",                 // points #2 and #3, line #4
+            "LINE 30,-20 30,20",              // points #5 and #6, line #7
+            "LINE 60,-20 60,20",              // points #8 and #9, line #10
+            "TRIM #7 #10 #4 45,0",            // new points #11 and #12, new line #13
+            "EXTEND #10 #4 25,0",             // the first piece runs on to the second edge: new point #14
+            "U",
+            "U",
+            "REDO"
+        ], shows: "the TRIM splits the line and the EXTEND joins the first piece to the second edge again; the two U take back both, with their points, and REDO makes the split again")
+    }
+
+    /// The failed commands change nothing. The message points at the faulty token.
+    func demoBadTrimExtend() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "LINE 30,-10 30,10",              // points #5 and #6, line #7
+            "CIRCLE 0,40 10",                 // center #8, circle #9
+            "SPLINE 0,60 20,80 40,60",        // points #10 to #12, spline #13
+            "PL 100,0 @40,0 @0,20 @-40,0 C",  // points #14 to #17, segments #18 to #21, path #22
+            "TRIM #4",                        // no point
+            "TRIM #4 #7",                     // #7 is read as the point, and it is not one
+            "TRIM #2 #4 10,0",                // #2 is a point, not an edge
+            "TRIM #13 #4 10,0",               // a spline cannot be an edge
+            "TRIM #4 #13 5,60",               // a spline cannot be trimmed
+            "TRIM #4 #18 120,0",              // a segment of a polyline
+            "TRIM #9 #4 10,0",                // the circle does not reach the line
+            "TRIM #7 #9 10,40",               // a circle needs two crossings
+            "EXTEND #7 #4 55,0",              // nothing beyond the end of the line
+            "EXTEND #7 #9 0,40"               // a circle has no ends
+        ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the five objects drawn first are in the document")
+    }
 }
