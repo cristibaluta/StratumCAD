@@ -119,6 +119,12 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Polylines)") { DemoPolylines().demoUndoRedo() }
                     demoButton("Bad Input (Polylines)") { DemoPolylines().demoBadInput() }
                 }
+                Section("Intersections") {
+                    demoButton("Line and Line") { DemoIntersections().demoLines() }
+                    demoButton("Line and Circle") { DemoIntersections().demoLineAndCircle() }
+                    demoButton("Circle and Circle") { DemoIntersections().demoCircles() }
+                    demoButton("Arcs") { DemoIntersections().demoArcs() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
