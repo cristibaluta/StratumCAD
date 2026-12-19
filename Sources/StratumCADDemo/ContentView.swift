@@ -80,6 +80,17 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Polygons)") { DemoPolygons().demoUndoRedo() }
                     demoButton("Bad Input (Polygons)") { DemoPolygons().demoBadInput() }
                 }
+                Section("Slots") {
+                    demoButton("Slot: Center to Center") { DemoSlots().demoCenterToCenter() }
+                    demoButton("Slot: Overall") { DemoSlots().demoOverall() }
+                    demoButton("Both Types Compared") { DemoSlots().demoBothTypes() }
+                    demoButton("Angled Slots") { DemoSlots().demoAngled() }
+                    demoButton("Slot Widths") { DemoSlots().demoWidths() }
+                    demoButton("Shared Centers (Slots)") { DemoSlots().demoSharedCenters() }
+                    demoButton("Inch Input (Slots)") { DemoSlots().demoInches() }
+                    demoButton("Undo and Redo (Slots)") { DemoSlots().demoUndoRedo() }
+                    demoButton("Bad Input (Slots)") { DemoSlots().demoBadInput() }
+                }
                 Section("Polylines") {
                     demoButton("Open and Closed") { DemoPolylines().demoOpenAndClosed() }
                     demoButton("Relative and Polar (Polylines)") { DemoPolylines().demoRelativeAndPolar() }
@@ -255,6 +266,11 @@ struct ContentView: View {
                         }
                         .pickerStyle(.menu)
                         .fixedSize()
+                    }
+                    if tool == .slot {
+                        Stepper("Width: \(Demo.format(workspace.slotWidth))", value: $workspace.slotWidth, in: 1...100)
+                        Toggle("Overall", isOn: $workspace.slotOverall)
+                            .toggleStyle(.button)
                     }
                     if tool == .polygon {
                         Stepper("Sides: \(workspace.polygonSides)", value: $workspace.polygonSides, in: 3...12)

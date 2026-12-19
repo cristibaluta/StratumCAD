@@ -49,9 +49,9 @@ enum ArcMode: String, CaseIterable, Identifiable {
 }
 
 /// The shapes that can be drawn with the mouse. Every shape is sent as its own command: LINE, PLINE, RECTANG,
-/// POLYGON, POINT, CIRCLE or ARC.
+/// POLYGON, SLOT, POINT, CIRCLE or ARC.
 enum DrawTool: String, CaseIterable, Identifiable {
-    case line, polyline, rectangle, polygon, point, circle, arc
+    case line, polyline, rectangle, polygon, slot, point, circle, arc
 
     var id: String {
         rawValue
@@ -63,6 +63,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .polyline: "Polyline"
         case .rectangle: "Rectangle"
         case .polygon: "Polygon"
+        case .slot: "Slot"
         case .point: "Point"
         case .circle: "Circle"
         case .arc: "Arc"
@@ -75,6 +76,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .polyline: "waveform.path"
         case .rectangle: "rectangle"
         case .polygon: "hexagon"
+        case .slot: "capsule"
         case .point: "smallcircle.filled.circle"
         case .circle: "circle"
         case .arc: "circle.bottomhalf.filled"
@@ -86,7 +88,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         switch self {
         case .line, .polyline: return 0
         case .point: return 1
-        case .rectangle, .polygon, .circle: return 2
+        case .rectangle, .polygon, .slot, .circle: return 2
         case .arc: return 3
         }
     }
@@ -102,6 +104,8 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case (.rectangle, _): "Click the opposite corner"
         case (.polygon, 0): "Click the center"
         case (.polygon, _): "Click a corner (sets size and rotation)"
+        case (.slot, 0): "Click the first end"
+        case (.slot, _): "Click the second end (the width is set in the panel)"
         case (.point, _): "Click the location of the point"
         case (.circle, 0): "Click the center"
         case (.circle, _): "Click a point on the circle (sets the radius)"
@@ -165,6 +169,9 @@ final class Workspace: ObservableObject {
     @Published var arcMode = ArcMode.threePoints
     /// The polyline tool: the segments clicked from now on are arcs tangent to the previous segment.
     @Published var polylineArcs = false
+    @Published var slotWidth = 10.0
+    /// Slot tool: the two clicks are the outermost ends (overall) instead of the arc centers.
+    @Published var slotOverall = false
     var drawing: Bool {
         tool != nil
     }
@@ -422,6 +429,12 @@ final class Workspace: ObservableObject {
             }
             let mode = polygonCircumscribed ? "C" : "I"
             return "POLYGON \(polygonSides) \(Demo.format(points[0])) \(mode) \(Demo.format(points[1]))"
+        case .slot:
+            guard points.count == 2, points[0].distance(to: points[1]) > 0.001 else {
+                return nil
+            }
+            let type = slotOverall ? "O" : "C"
+            return "SLOT \(type) \(Demo.format(points[0])) \(Demo.format(points[1])) \(Demo.format(slotWidth))"
         case .point:
             guard points.count == 1 else {
                 return nil

@@ -402,7 +402,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.3 🟡 | RECTANG (two corners, typed width and height) |
 | 5.4 🟡 | POLYGON (center and radius, inscribed or circumscribed) |
 | 5.5 🟡 | PLINE (lines and arcs, close, path record) |
-| 5.6 | SLOT |
+| 5.6 🟡 | SLOT (center to center, overall) |
 
 Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
 
@@ -477,6 +477,17 @@ PL #4.end @0,30               the first segment starts on an existing point: sha
 The command starts in line mode: each point makes a straight segment from the previous one. `A` switches to arc mode and `L` back to line mode. In arc mode a plain point makes an arc tangent to the previous segment; the other forms are an option letter followed by its values. Without a previous segment the tangent is +X. `C` closes the polyline, with a line in line mode and with an arc tangent to the last segment in arc mode. Closing needs two segments, and with only two one of them must be an arc, so `PL 0,0 40,0 C` is refused. A last point on the first point without `C` is refused too, and so is a segment of zero length.
 
 The polyline is stored as separate lines and arcs sharing their end points, like `LINE` and `ARC` would make them, plus one path record with the segments in order and the closed flag (`CAD.Path`). Each arc has its center as a point of its own; a center typed as a reference is shared. IDs come out in a fixed order: the points of the polyline, the centers of its arcs, its segments, then the path. `createdIDs` lists the segments and then the path. One command is one undo step. Unlike `RECTANG` and `POLYGON`, which make no path record, a `PLINE` is one object for later commands (offset, DXF export as LWPOLYLINE). The demo has a Polylines group, and its Polyline mouse tool sends PLINE, with a Tangent arcs toggle for the segments clicked next.
+
+Step 5.6 is implemented, with its tests deliberately not written yet (🟡). It offers two of the slot types of Fusion 360. Syntax:
+
+```text
+SLOT C 0,0 60,0 20            center to center: the centers of the two end arcs, then the width
+SLOT 0,0 @60<30 20            without a type word, center to center is the default
+SLOT O -10,0 70,0 20          overall: the outermost ends of the slot, then the width
+SLOT C #3.center #5.center 20 centers given as references are shared, not copied
+```
+
+Center to center makes a slot one width longer than its points are apart. Overall makes a slot exactly as long as its points are apart, so the distance must be greater than the width (otherwise it is a circle). The width is a length with an optional unit. A slot is two lines and two counter-clockwise half circles that share four corner points, with one closed path record, like a closed `PLINE`. The two arc centers are points of their own; the axis is not stored. IDs come out in a fixed order: four corners (starting on the right of the first center), the two centers, the segments (first line, second arc, second line, first arc), then the path. `createdIDs` lists the segments and then the path. The demo has a Slots group, and its Slot mouse tool takes two clicks, with the width and an Overall toggle in the panel.
 
 ### Phase 6. Selection, snapping and the first modify command
 
