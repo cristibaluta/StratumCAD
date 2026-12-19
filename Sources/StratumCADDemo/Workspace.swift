@@ -48,8 +48,8 @@ enum ArcMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// The shapes that can be drawn with the mouse. Points, rectangles, circles and arcs are sent as POINT,
-/// RECTANG, CIRCLE and ARC; the library has no POLYGON yet, so that is sent as one closed LINE command (`C`).
+/// The shapes that can be drawn with the mouse. Every shape is sent as its own command: LINE, RECTANG,
+/// POLYGON, POINT, CIRCLE or ARC.
 enum DrawTool: String, CaseIterable, Identifiable {
     case line, rectangle, polygon, point, circle, arc
 
@@ -157,6 +157,7 @@ final class Workspace: ObservableObject {
         }
     }
     @Published var polygonSides = 6
+    @Published var polygonCircumscribed = false
     @Published var arcMode = ArcMode.threePoints
     var drawing: Bool {
         tool != nil
@@ -375,18 +376,12 @@ final class Workspace: ObservableObject {
             guard points.count == 2, polygonSides >= 3 else {
                 return nil
             }
-            let center = points[0], corner = points[1]
-            let radius = center.distance(to: corner)
-            guard radius > 1e-9 else {
+            // The second click is the radius point: a corner, or the middle of a side when circumscribed.
+            guard points[0].distance(to: points[1]) > 0.001 else {
                 return nil
             }
-            let start = atan2(corner.y - center.y, corner.x - center.x)
-            let step = 2 * Double.pi / Double(polygonSides)
-            let corners = (0..<polygonSides).map { i in
-                SIMD2(center.x + radius * cos(start + Double(i) * step),
-                      center.y + radius * sin(start + Double(i) * step))
-            }
-            return Workspace.lineCommand(corners) + " C"
+            let mode = polygonCircumscribed ? "C" : "I"
+            return "POLYGON \(polygonSides) \(Demo.format(points[0])) \(mode) \(Demo.format(points[1]))"
         case .point:
             guard points.count == 1 else {
                 return nil

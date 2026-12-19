@@ -400,7 +400,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.1 🟡 | POINT and CIRCLE (center and radius, center and diameter, two points, three points) |
 | 5.2 🟡 | ARC (three points, start-center-end) |
 | 5.3 🟡 | RECTANG (two corners, typed width and height) |
-| 5.4 | POLYGON (center and radius, inscribed or circumscribed) |
+| 5.4 🟡 | POLYGON (center and radius, inscribed or circumscribed) |
 | 5.5 | PLINE (lines and arcs, close, path record) |
 | 5.6 | SLOT |
 
@@ -448,6 +448,17 @@ REC #4.start #4.end       corners given as references are shared, not copied
 ```
 
 A rectangle is four lines sharing four points, like a closed `LINE`, with no path record. Its sides are along the X and Y axes. The demo has a Rectangles group, and its Rectangle mouse tool now sends RECTANG.
+
+Step 5.4 is implemented, with its tests deliberately not written yet (🟡). Syntax:
+
+```text
+POL 6 0,0 I 30            number of sides, center, I (corners on the circle), radius
+POLYGON 6 0,0 C 30        C: the sides touch the circle
+POL 5 0,0 I 0,40          the radius as a point: the first corner (I) or the middle of the first side (C)
+POL 6 0,0 I #4.end        a corner given as a reference is shared, not copied
+```
+
+There are 3 to 1024 sides. A polygon is that many lines sharing that many points, like a closed `LINE`, with no path record, and its center is not stored. A typed radius sets no rotation, so one side is horizontal at the bottom; a radius point sets the rotation. The demo has a Polygons group, and its Polygon mouse tool now sends POLYGON, with a Circumscribed toggle.
 
 ### Phase 6. Selection, snapping and the first modify command
 

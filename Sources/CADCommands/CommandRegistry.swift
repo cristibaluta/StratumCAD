@@ -54,6 +54,7 @@ public struct CommandRegistry: Sendable {
         try! r.register(CircleCommand())
         try! r.register(ArcCommand())
         try! r.register(RectangCommand())
+        try! r.register(PolygonCommand())
         return r
     }
 }

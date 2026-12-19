@@ -70,6 +70,16 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Rectangles)") { DemoRectangles().demoUndoRedo() }
                     demoButton("Bad Input (Rectangles)") { DemoRectangles().demoBadInput() }
                 }
+                Section("Polygons") {
+                    demoButton("Inscribed and Circumscribed") { DemoPolygons().demoInscribedAndCircumscribed() }
+                    demoButton("Polygons: 3 to 8 Sides") { DemoPolygons().demoSides() }
+                    demoButton("Polygon: Radius Point") { DemoPolygons().demoRadiusPoint() }
+                    demoButton("Rotated Squares") { DemoPolygons().demoRotated() }
+                    demoButton("Shared Corner (Polygons)") { DemoPolygons().demoSharedCorner() }
+                    demoButton("Inch Input (Polygons)") { DemoPolygons().demoInches() }
+                    demoButton("Undo and Redo (Polygons)") { DemoPolygons().demoUndoRedo() }
+                    demoButton("Bad Input (Polygons)") { DemoPolygons().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
@@ -231,6 +241,8 @@ struct ContentView: View {
                     }
                     if tool == .polygon {
                         Stepper("Sides: \(workspace.polygonSides)", value: $workspace.polygonSides, in: 3...12)
+                        Toggle("Circumscribed", isOn: $workspace.polygonCircumscribed)
+                            .toggleStyle(.button)
                     }
                     Button("Cancel") { workspace.cancelDrawing() }
                         .keyboardShortcut(.cancelAction)
