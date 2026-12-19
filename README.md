@@ -7,15 +7,15 @@ Swift library for 2D geometry drawing and editing. See `specification.md`.
 | Module | Contents | Spec phase |
 | --- | --- | --- |
 | `CADGeometry` | `CAD` namespace, tolerances, `SIMD2<Double>` helpers, angles, `Primitive` (bounds, length, nearest point) | 0, 1.5, 6.1 |
-| `CADModel` | IDs, document, tables, entities, constraints, parameters, operations, transactions, `DocumentStore` actor (undo, redo, snapshots, notices), `RenderBatch` for the canvas, `pick` (nearest object within a pixel distance) | 0.3, 1, 2.1 to 2.3, 4.4, 6.2 |
+| `CADModel` | IDs, document, tables, entities, constraints, parameters, operations, transactions, `DocumentStore` actor (undo, redo, snapshots, notices), `RenderBatch` for the canvas, `pick` (nearest object within a pixel distance), `select` (window and crossing), `Selection` set | 0.3, 1, 2.1 to 2.3, 4.4, 6.2, 6.3 |
 | `CADSolver` | `ConstraintSolver` protocol | S, 9 |
 | `CADJSON` | Native file reader and writer | 2.4 to 2.6 |
-| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE`, `POINT`, `CIRCLE`, `ARC` (three points, start-center-end, center-radius-angles and more), `RECTANG`, `POLYGON`, `PLINE` (lines and arcs with a path record), `SLOT` (center to center, overall), `SPLINE` (fit points, open or closed), `session.pick(at:)` and `pickCandidates` | 3 onwards, 4.1 to 4.3, 5.1 to 5.6, 6.2 |
+| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE`, `POINT`, `CIRCLE`, `ARC` (three points, start-center-end, center-radius-angles and more), `RECTANG`, `POLYGON`, `PLINE` (lines and arcs with a path record), `SLOT` (center to center, overall), `SPLINE` (fit points, open or closed), `session.pick(at:)`, `pickCandidates`, `select(window:)` and `select(dragFrom:to:)` | 3 onwards, 4.1 to 4.3, 5.1 to 5.6, 6.2, 6.3 |
 | `StratumCAD` | Umbrella that re-exports all of the above | |
 
 The library uses only Swift, Foundation and stdlib `SIMD2<Double>` (no `import simd`), so it builds on Linux.
 
-Progress: Phase 0 (foundations) and Phase 1 (data model) are implemented with tests (✅). Phases 2 to 4 (changes, undo, JSON file, command language, `CADSession`, `LINE`, render batch) and steps 5.1 to 5.7 and 6.2 (`POINT`, `CIRCLE`, `ARC`, `RECTANG`, `POLYGON`, `PLINE`, `SLOT`, `SPLINE`, circles, arcs and splines in the render batch; picking) are implemented without tests (🟡). See `specification.md`.
+Progress: Phase 0 (foundations) and Phase 1 (data model) are implemented with tests (✅). Phases 2 to 4 (changes, undo, JSON file, command language, `CADSession`, `LINE`, render batch) and steps 5.1 to 5.7, 6.2 and 6.3 (`POINT`, `CIRCLE`, `ARC`, `RECTANG`, `POLYGON`, `PLINE`, `SLOT`, `SPLINE`, circles, arcs and splines in the render batch; picking, selection sets) are implemented without tests (🟡). See `specification.md`.
 
 Run tests with `swift test`.
 
@@ -27,4 +27,5 @@ Run tests with `swift test`.
 - The middle column shows the commands sent so far, with the message of any refused command, and has a command field (`L 0,0 @100,0`, `U`, `REDO`). Copy JSON and Save + Reload show the native file.
 - The canvas draws `snapshot.renderBatch(...)`. Turn on Draw lines to click points; the orange rubber band comes from `session.preview`, and Return, Close or a right-click sends one `LINE` command.
 - The Picking group shows `pick(at:)` on crowded drawings: each demo lists probe points, draws a ring of the pick distance around each (yellow when an object was found, red when not) with a line to the object, and lists the answers in the panel. Turn on Pick in the canvas panel to try it with the mouse: the nearest object within 6 px turns cyan, and a click lists it and its candidates.
+- The Selection group shows window and crossing selection: each demo drags a box over a drawing, colours what it took (blue window, green dashed crossing) and lists the IDs. Turn on Select in the canvas panel to try it with the mouse (click an object, or click empty space twice for a rectangle; Replace, Add, Remove, Toggle).
 - Drag pans, Shift + drag orbits, the scroll wheel zooms towards the cursor.

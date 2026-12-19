@@ -132,6 +132,11 @@ struct ContentView: View {
                     demoButton("Equal Distances") { DemoPicking().demoTies() }
                     demoButton("Crowded Drawing") { DemoPicking().demoCrowdedDrawing() }
                 }
+                Section("Selection") {
+                    demoButton("Window and Crossing") { DemoSelection().demoWindowAndCrossing() }
+                    demoButton("Edge Cases (Selection)") { DemoSelection().demoEdgeCases() }
+                    demoButton("Crowded (Selection)") { DemoSelection().demoCrowded() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
@@ -281,6 +286,33 @@ struct ContentView: View {
             }
             if workspace.picking {
                 Text("Hover: the nearest object turns cyan | Click: list it in the panel")
+                    .font(.caption)
+            }
+            HStack(spacing: 8) {
+                Toggle(isOn: $workspace.selecting) {
+                    Label("Select", systemImage: "selection.pin.in.out")
+                }
+                .toggleStyle(.button)
+                .help("Click an object, or click empty space twice for a rectangle")
+                if workspace.selecting {
+                    Picker("Combine", selection: $workspace.selectCombine) {
+                        Text("Replace").tag(CAD.SelectionCombine.replace)
+                        Text("Add").tag(CAD.SelectionCombine.add)
+                        Text("Remove").tag(CAD.SelectionCombine.remove)
+                        Text("Toggle").tag(CAD.SelectionCombine.toggle)
+                    }
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    Button("Cancel box") { workspace.cancelDrawing() }
+                        .disabled(workspace.selectCorner == nil)
+                }
+                Button("Clear selection") { workspace.clearSelection() }
+                    .disabled(workspace.selection.isEmpty)
+            }
+            if workspace.selecting {
+                Text(workspace.selectCorner == nil
+                     ? "Click an object, or empty space to start a rectangle"
+                     : "Click the opposite corner | right of the first corner: window, left: crossing")
                     .font(.caption)
             }
             if let tool = workspace.tool {

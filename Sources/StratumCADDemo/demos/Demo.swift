@@ -23,6 +23,20 @@ class Demo {
         var info: DemoInfo = DemoInfo()
         /// Points to pick at once the commands have run (step 6.2). They are asked again after every change.
         var probes: [Probe] = []
+        /// Selection rectangles to apply once the commands have run (step 6.3). Asked again after every change.
+        var boxes: [SelectionBox] = []
+    }
+
+    /// One selection rectangle that a demo asks the library about. Dragging from left to right makes a
+    /// window, from right to left a crossing selection, like in the app.
+    struct SelectionBox {
+        let name: String
+        let from: SIMD2<Double>
+        let to: SIMD2<Double>
+
+        var mode: CAD.BoxSelectionMode {
+            CAD.BoxSelectionMode.forDrag(from: from, to: to)
+        }
     }
 
     /// One pick query that a demo asks the library, and the canvas draws: a ring of the pick distance
@@ -101,6 +115,32 @@ class Demo {
             let p1 = center + SIMD2(cos(a1), sin(a1)) * radius
             out.append(RenderVertex(position: SIMD3(Float(p0.x), Float(p0.y), 0), color: color, dist: 0))
             out.append(RenderVertex(position: SIMD3(Float(p1.x), Float(p1.y), 0), color: color, dist: 0))
+        }
+        return out
+    }
+
+    /// The colour of the selected objects in the Select tool.
+    static let selectedColor = SIMD4<Float>(0.4, 0.7, 1.0, 1.0)
+    /// The outline of a window (fully inside) and of a crossing (touching) selection.
+    static let windowColor = SIMD4<Float>(0.3, 0.5, 1.0, 1.0)
+    static let crossingColor = SIMD4<Float>(0.3, 0.9, 0.4, 1.0)
+
+    static func boxColor(_ mode: CAD.BoxSelectionMode) -> SIMD4<Float> {
+        mode == .window ? windowColor : crossingColor
+    }
+
+    /// The outline of the rectangle with corners `a` and `b`, as a line list of four segments.
+    static func rectangleVertices(from a: SIMD2<Double>,
+                                  to b: SIMD2<Double>,
+                                  color: SIMD4<Float>) -> [RenderVertex] {
+        let corners = [SIMD2(a.x, a.y), SIMD2(b.x, a.y), SIMD2(b.x, b.y), SIMD2(a.x, b.y)]
+        var out: [RenderVertex] = []
+        for i in 0..<4 {
+            let start = corners[i]
+            let end = corners[(i + 1) % 4]
+            let length = Float(start.distance(to: end))
+            out.append(RenderVertex(position: SIMD3(Float(start.x), Float(start.y), 0), color: color, dist: 0))
+            out.append(RenderVertex(position: SIMD3(Float(end.x), Float(end.y), 0), color: color, dist: length))
         }
         return out
     }

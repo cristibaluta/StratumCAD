@@ -510,7 +510,7 @@ The shape is a centripetal Catmull-Rom spline: one cubic piece between each two 
 | --- | --- | --- |
 | 6.1 | Curve intersections: line-line, line-circle, circle-circle, arc cases | Tests pass for tangent, overlapping and near-miss cases |
 | 6.2 🟡 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
-| 6.3 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
+| 6.3 🟡 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
 | 6.4 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
 | 6.5 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
 | 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
@@ -528,6 +528,25 @@ let all = await session.pickCandidates(at: cursor, aperture: 6, pixelSize: 0.2)
 Rules: the nearest object within the distance wins, and `pickCandidates` lists every object within it, nearest first, so the app can cycle through them when the user clicks again on the same spot. A circle or arc is picked on its curve, never on its inside, and an arc only where it is (the rest of its circle is not drawn). A POINT object is picked at its position and a spline on its curve. Hidden objects and objects on a hidden or frozen layer are not picked, because they are not drawn; objects on a locked layer and construction geometry are. Raw records and curves with a missing point are not picked. Objects at the same distance, within the join tolerance (two lines at a corner, two lines lying over each other, a point on a line), come out with the highest ID first, which is the object made last and drawn on top. A distance of zero finds only what is exactly under the point; a negative distance, or a pixel size that is not a positive finite number, finds nothing.
 
 The demo has a Picking group: each demo draws a crowded or tricky drawing with ordinary commands, lists probe points, and shows the library's answer for each one (a ring of the pick distance and a line to the object found, with the answers in the panel). The Pick toggle in the canvas panel does the same live: the nearest object under the mouse turns cyan, and a click lists the object, its nearest point and all candidates.
+
+Step 6.3 is implemented, with its tests deliberately not written yet (🟡). The queries read a snapshot and never change the document:
+
+```swift
+let ids = await session.select(window: a, b, mode: .window)     // fully inside the rectangle with corners a and b
+let ids = await session.select(window: a, b, mode: .crossing)   // inside it, or touching it
+let ids = await session.select(dragFrom: a, to: b)              // left to right is a window, right to left is crossing
+
+var selection = CAD.Selection()
+selection.apply(ids, .add)                                       // .replace, .add, .remove or .toggle
+selection.apply(await session.pick(at: p), .replace)            // a pick; nothing found clears when replacing
+selection.references                                             // "#12 #15", ready for command text
+```
+
+A window takes an object when all of it is inside the rectangle; an object lying on a side counts as inside (join tolerance). A crossing selection takes an object that is inside, or touches the rectangle anywhere. Both are exact for lines and points, and curves are tested as short segments whose chords stay within the join tolerance of the curve, so a circle around the rectangle, or a circle whose bounding box only meets a corner, is not taken. Objects are left out as in picking: hidden ones, ones on a hidden or frozen layer, and ones the library cannot draw; locked layers and construction geometry are included. Results are in ascending ID order. The rectangle can be given with its corners in any order. The same queries exist on `CAD.Snapshot` and, as `select(box:mode:)` with a `CAD.Bounds`, on `CAD.Document`.
+
+`CAD.Selection` is a set of IDs that belongs to the app: it has no undo step and no revision. `apply` combines a result with the set (a pick that finds nothing does nothing unless replacing, so a missed click does not lose a selection by accident), and `pruned(in:)` drops IDs that no longer exist after an erase or an undo.
+
+The demo has a Selection group: each demo draws a drawing twice, with a window over one copy and a crossing box over the same part of the other, and lists the objects each box took (drawn in the colour of the box: blue for a window, green dashed for crossing). The Select toggle in the canvas panel does it live: click an object, or click empty space twice for a rectangle, with Replace, Add, Remove and Toggle for combining; selected objects are drawn in light blue.
 
 ### Phase 7. Modify commands
 

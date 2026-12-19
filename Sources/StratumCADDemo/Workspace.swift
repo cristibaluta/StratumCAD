@@ -158,6 +158,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var documentBatches: [GPUBatch] = []
     /// The probes of a demo: a ring of the pick distance, and a line to the object found.
     @Published private(set) var overlayBatches: [GPUBatch] = []
+    /// The selected objects, drawn over the document.
+    @Published private(set) var selectionBatches: [GPUBatch] = []
     @Published private(set) var info = DemoInfo()
     @Published private(set) var errorMessage: String? = nil
     @Published private(set) var canUndo = false
@@ -170,8 +172,9 @@ final class Workspace: ObservableObject {
             if tool != oldValue {
                 cancelDrawing()
             }
-            if tool != nil && picking {
+            if tool != nil && (picking || selecting) {
                 picking = false
+                selecting = false
             }
         }
     }
@@ -183,6 +186,7 @@ final class Workspace: ObservableObject {
             }
             if picking {
                 tool = nil
+                selecting = false
             }
             cancelDrawing()
             pickBlock = nil
@@ -192,6 +196,29 @@ final class Workspace: ObservableObject {
             }
         }
     }
+    /// The Select tool: a click on an object selects it, a click on empty space starts a rectangle and the
+    /// next click ends it (step 6.3). Left to right is a window, right to left is crossing.
+    @Published var selecting = false {
+        didSet {
+            guard selecting != oldValue else {
+                return
+            }
+            if selecting {
+                tool = nil
+                picking = false
+            }
+            cancelDrawing()
+            readout.pick = nil
+            Task {
+                await refresh()
+            }
+        }
+    }
+    /// What the next result of the Select tool does to the selection.
+    @Published var selectCombine = CAD.SelectionCombine.replace
+    @Published private(set) var selection = CAD.Selection()
+    /// The first corner of the rectangle being made, once the user clicked on empty space.
+    @Published private(set) var selectCorner: SIMD2<Double>? = nil
     @Published var polygonSides = 6
     @Published var polygonCircumscribed = false
     @Published var arcMode = ArcMode.threePoints
@@ -223,6 +250,7 @@ final class Workspace: ObservableObject {
     private var session = CADSession()
     private var demoBlocks: [DemoInfo.Block] = []
     private var probes: [Demo.Probe] = []
+    private var boxes: [Demo.SelectionBox] = []
     /// What the last click of the Pick tool found; cleared by the next command.
     private var pickBlock: DemoInfo.Block? = nil
     private var pickGeneration = 0
@@ -245,7 +273,7 @@ final class Workspace: ObservableObject {
 
     /// Everything the canvas draws, back to front.
     var canvasBatches: [GPUBatch] {
-        gridBatches + documentBatches + overlayBatches
+        gridBatches + documentBatches + selectionBatches + overlayBatches
     }
 
     // MARK: - Demos and commands
@@ -258,7 +286,9 @@ final class Workspace: ObservableObject {
         errorMessage = nil
         demoBlocks = demo.info.blocks
         probes = demo.probes
+        boxes = demo.boxes
         pickBlock = nil
+        selection = CAD.Selection()
         for command in demo.commands {
             await send(command)
         }
@@ -320,6 +350,24 @@ final class Workspace: ObservableObject {
         if let probeBlock = await evaluateProbes() {
             blocks.append(probeBlock)
         }
+        if let boxBlock = await evaluateBoxes() {
+            blocks.append(boxBlock)
+        }
+        selection = selection.pruned(in: snapshot.document)
+        if selection.isEmpty {
+            selectionBatches = []
+        } else {
+            let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize,
+                                             origin: .zero,
+                                             entities: selection.ids)
+            selectionBatches = builder.gpuBatches(from: batch, color: Demo.selectedColor)
+        }
+        if selecting || !selection.isEmpty {
+            blocks.append(DemoInfo.Block(title: "Selection", rows: [
+                .init("Objects", "\(selection.count)"),
+                .init("References", selection.isEmpty ? "none" : Workspace.shortened(selection.references))
+            ]))
+        }
         if let pickBlock {
             blocks.append(pickBlock)
         }
@@ -367,6 +415,44 @@ final class Workspace: ObservableObject {
         return DemoInfo.Block(title: "Probes", rows: rows)
     }
 
+    /// Draws each selection rectangle of the demo with the objects it selects, in the colour of the box,
+    /// and returns the answers as a block for the panel. Adds to `overlayBatches`.
+    private func evaluateBoxes() async -> DemoInfo.Block? {
+        guard !boxes.isEmpty else {
+            return nil
+        }
+        let snapshot = await session.snapshot()
+        var rows: [DemoInfo.Row] = []
+        for (index, box) in boxes.enumerated() {
+            let mode = box.mode
+            let found = await session.select(dragFrom: box.from, to: box.to)
+            let name = mode == .window ? "window" : "crossing"
+            let label = "\(index + 1). \(box.name)"
+            if found.isEmpty {
+                rows.append(DemoInfo.Row(label, "nothing (\(name))"))
+            } else {
+                let text = found.map { "#\($0)" }.joined(separator: " ")
+                rows.append(DemoInfo.Row(label, "\(found.count): " + Workspace.shortened(text)))
+                let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize,
+                                                 origin: .zero,
+                                                 entities: Set(found))
+                overlayBatches += builder.gpuBatches(from: batch, color: Demo.boxColor(mode))
+            }
+            let outline = Demo.rectangleVertices(from: box.from, to: box.to, color: Demo.boxColor(mode))
+            if let b = builder.makeBatch(outline, isDashed: mode == .crossing, dashLength: 2) {
+                overlayBatches.append(b)
+            }
+        }
+        return DemoInfo.Block(title: "Selection boxes", rows: rows)
+    }
+
+    private static func shortened(_ text: String, limit: Int = 48) -> String {
+        guard text.count > limit else {
+            return text
+        }
+        return String(text.prefix(limit)) + "..."
+    }
+
     private static func kindName(of entity: CAD.ID, in snapshot: CAD.Snapshot) -> String {
         guard let curve = snapshot.document.modelSpace.entities[entity]?.curve else {
             return "object"
@@ -375,10 +461,10 @@ final class Workspace: ObservableObject {
     }
 
     /// Finds the object under the cursor and draws it in the pick colour, with a ring of the pick distance.
-    private func updatePick() {
+    private func updatePick(whileSelecting: Bool = false) {
         pickGeneration += 1
         let token = pickGeneration
-        guard picking, let cursor else {
+        guard picking || whileSelecting, let cursor else {
             previewBatches = []
             readout.pick = picking ? "Pick: move over the canvas" : nil
             return
@@ -415,6 +501,69 @@ final class Workspace: ObservableObject {
                 batches.append(ring)
             }
             previewBatches = batches
+        }
+    }
+
+    /// The Select tool under the mouse: the rectangle being made, with the objects it would select, or
+    /// (before the first corner) the object a click would select.
+    private func updateSelectHover() {
+        pickGeneration += 1
+        let token = pickGeneration
+        guard selecting, let cursor else {
+            previewBatches = []
+            readout.pick = nil
+            return
+        }
+        guard let corner = selectCorner else {
+            updatePick(whileSelecting: true)
+            return
+        }
+        Task {
+            let snapshot = await session.snapshot()
+            guard token == pickGeneration else {
+                return
+            }
+            let mode = CAD.BoxSelectionMode.forDrag(from: corner, to: cursor)
+            let found = snapshot.select(dragFrom: corner, to: cursor)
+            var batches: [GPUBatch] = []
+            if !found.isEmpty {
+                let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize,
+                                                 origin: .zero,
+                                                 entities: Set(found))
+                batches += builder.gpuBatches(from: batch, color: Demo.pickColor)
+            }
+            let outline = Demo.rectangleVertices(from: corner, to: cursor, color: Demo.boxColor(mode))
+            if let b = builder.makeBatch(outline, isDashed: mode == .crossing, dashLength: 2) {
+                batches.append(b)
+            }
+            readout.pick = "\(mode == .window ? "Window" : "Crossing"): \(found.count) objects"
+            previewBatches = batches
+        }
+    }
+
+    /// A click of the Select tool: on an object it selects it, on empty space it starts a rectangle,
+    /// and with a rectangle started it ends it. The result is combined as `selectCombine` says.
+    private func clickSelect(_ point: SIMD2<Double>) {
+        let pixelSize = viewPixelSize
+        Task {
+            let snapshot = await session.snapshot()
+            if let corner = selectCorner {
+                selectCorner = nil
+                selection.apply(snapshot.select(dragFrom: corner, to: point), selectCombine)
+                previewBatches = []
+            } else if let hit = snapshot.pick(at: point, aperture: Workspace.pickAperture, pixelSize: pixelSize) {
+                selection.apply(hit, selectCombine)
+            } else {
+                selectCorner = point
+            }
+            await refresh()
+        }
+    }
+
+    func clearSelection() {
+        selection.clear()
+        Task {
+            await refresh()
         }
     }
 
@@ -481,7 +630,9 @@ final class Workspace: ObservableObject {
     func hover(_ point: SIMD2<Double>?) {
         cursor = point.map(snapped)
         readout.point = cursor
-        if picking {
+        if selecting {
+            updateSelectHover()
+        } else if picking {
             updatePick()
         } else {
             updatePreview()
@@ -489,6 +640,10 @@ final class Workspace: ObservableObject {
     }
 
     func click(_ point: SIMD2<Double>) {
+        if selecting {
+            clickSelect(point)
+            return
+        }
         if picking {
             clickPick(point)
             return
@@ -547,6 +702,7 @@ final class Workspace: ObservableObject {
 
     func cancelDrawing() {
         generation += 1
+        selectCorner = nil
         pending = []
         arcFlags = []
         previewBatches = []
