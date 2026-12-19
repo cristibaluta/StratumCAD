@@ -10,7 +10,7 @@ Swift library for 2D geometry drawing and editing. See `specification.md`.
 | `CADModel` | IDs, document, tables, entities, constraints, parameters, operations, transactions, `DocumentStore` actor (undo, redo, snapshots, notices), `RenderBatch` for the canvas | 0.3, 1, 2.1 to 2.3, 4.4 |
 | `CADSolver` | `ConstraintSolver` protocol | S, 9 |
 | `CADJSON` | Native file reader and writer | 2.4 to 2.6 |
-| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE`, `POINT`, `CIRCLE`, `ARC`, `RECTANG` | 3 onwards, 4.1 to 4.3, 5.1 to 5.3 |
+| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE`, `POINT`, `CIRCLE`, `ARC` (three points, start-center-end, center-radius-angles and more), `RECTANG` | 3 onwards, 4.1 to 4.3, 5.1 to 5.3 |
 | `StratumCAD` | Umbrella that re-exports all of the above | |
 
 The library uses only Swift, Foundation and stdlib `SIMD2<Double>` (no `import simd`), so it builds on Linux.

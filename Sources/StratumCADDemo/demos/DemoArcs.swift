@@ -36,6 +36,60 @@ class DemoArcs: Demo {
         ], shows: "start, center, end: counter-clockwise, and the end only sets the direction")
     }
 
+    /// Center first, then the radius and two angles in degrees (counter-clockwise from +X). The arc runs
+    /// counter-clockwise from the start angle to the end angle, so 200 to 20 is a half circle that
+    /// wraps through 0. With A the second angle is an included angle, negative for clockwise.
+    func demoCenterRadiusAngles() -> Demo.DemoResult {
+        result([
+            "POINT 0,0",
+            "ARC C 0,0 40 30 120",
+            "ARC C 0,0 30 200 20",
+            "ARC C 0,0 20 0 A -90",
+            "ARC C 0,0 50 -60 A 45"
+        ], shows: "center, radius, start angle, end angle (or A and an included angle)")
+    }
+
+    /// The included angle is positive counter-clockwise and negative clockwise.
+    func demoIncludedAngle() -> Demo.DemoResult {
+        result([
+            "POINT 0,0",
+            "ARC 40,0 C 0,0 A 90",
+            "ARC 30,0 C 0,0 A -135",
+            "ARC C 0,0 20,0 A 270"
+        ], shows: "start, center, included angle; the sign sets the direction")
+    }
+
+    /// Center first, then the start point and the end point (counter-clockwise).
+    func demoCenterFirst() -> Demo.DemoResult {
+        result([
+            "POINT 0,0",
+            "ARC C 0,0 40,0 0,40",
+            "ARC C 0,0 30,0 -30,0",
+            "ARC C 0,0 20,0 20,-1"
+        ], shows: "center, start, end: the same arcs as start, center, end, typed in the other order")
+    }
+
+    /// The same chord with different included angles: positive turns counter-clockwise, so the arc
+    /// bulges below the chord; negative bulges above it.
+    func demoStartEndAngle() -> Demo.DemoResult {
+        result([
+            "POINT -40,0 40,0",
+            "ARC -40,0 E 40,0 A 90",
+            "ARC -40,0 E 40,0 A -90",
+            "ARC -40,0 E 40,0 A 200"
+        ], shows: "start, end, included angle: the radius and center are worked out")
+    }
+
+    /// Always counter-clockwise: a positive radius gives the short way round, a negative one the long way.
+    func demoStartEndRadius() -> Demo.DemoResult {
+        result([
+            "POINT -30,0 30,0",
+            "ARC -30,0 E 30,0 R 40",
+            "ARC -30,0 E 30,0 R -40",
+            "ARC 30,0 E -30,0 R 35"
+        ], shows: "start, end, radius: positive is the short arc, negative the long one, both counter-clockwise")
+    }
+
     /// The line makes points #2 and #3 and line #4. The arc starts and ends on them, so a half
     /// round closes the line without copying its end points.
     func demoSharedEndpoints() -> Demo.DemoResult {
@@ -100,7 +154,13 @@ class DemoArcs: Demo {
             "ARC 10,0 C 10,0 0,5",
             "ARC 10,0 C 0,0 0,0",
             "ARC 10,0 C 0,0 20,0",
-            "ARC 0,0 5,5"
+            "ARC 0,0 5,5",
+            "ARC C 0,0 0 10 20",
+            "ARC C 0,0 10 30 30",
+            "ARC 10,0 C 0,0 A 360",
+            "ARC 10,0 C 0,0 A 0",
+            "ARC -10,0 E 10,0 R 5",
+            "ARC -10,0 E 10,0"
         ], shows: "a bad command is refused with a message and leaves the document unchanged")
     }
 }

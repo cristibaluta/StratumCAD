@@ -10,6 +10,44 @@
 import SwiftUI
 import StratumCAD
 
+/// The ways to draw an arc with three clicks. Each one is sent as the matching ARC command.
+enum ArcMode: String, CaseIterable, Identifiable {
+    case threePoints, startCenterEnd, centerStartEnd
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .threePoints: "3 Points"
+        case .startCenterEnd: "Start, Center, End"
+        case .centerStartEnd: "Center, Start, End"
+        }
+    }
+
+    /// What the click number `index` (0, 1 or 2) sets.
+    func hint(clickIndex index: Int) -> String {
+        let names: [String]
+        switch self {
+        case .threePoints: names = ["the start point", "a point on the arc", "the end point"]
+        case .startCenterEnd: names = ["the start point", "the center", "the end (sets where the arc stops)"]
+        case .centerStartEnd: names = ["the center", "the start point", "the end (sets where the arc stops)"]
+        }
+        return "Click " + names[Swift.min(index, 2)]
+    }
+
+    /// The ARC command for three clicked points.
+    func command(_ points: [SIMD2<Double>]) -> String {
+        let text = points.map { Demo.format($0) }
+        switch self {
+        case .threePoints: return "ARC " + text.joined(separator: " ")
+        case .startCenterEnd: return "ARC \(text[0]) C \(text[1]) \(text[2])"
+        case .centerStartEnd: return "ARC C " + text.joined(separator: " ")
+        }
+    }
+}
+
 /// The shapes that can be drawn with the mouse. Points, rectangles, circles and arcs are sent as POINT,
 /// RECTANG, CIRCLE and ARC; the library has no POLYGON yet, so that is sent as one closed LINE command (`C`).
 enum DrawTool: String, CaseIterable, Identifiable {
@@ -63,9 +101,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case (.point, _): "Click the location of the point"
         case (.circle, 0): "Click the center"
         case (.circle, _): "Click a point on the circle (sets the radius)"
-        case (.arc, 0): "Click the start point"
-        case (.arc, 1): "Click a point on the arc"
-        case (.arc, _): "Click the end point"
+        case (.arc, _): "Pick an arc mode, then click"
         }
     }
 }
@@ -121,6 +157,7 @@ final class Workspace: ObservableObject {
         }
     }
     @Published var polygonSides = 6
+    @Published var arcMode = ArcMode.threePoints
     var drawing: Bool {
         tool != nil
     }
@@ -372,7 +409,7 @@ final class Workspace: ObservableObject {
             guard points.count == 3 else {
                 return nil
             }
-            return "ARC " + points.map { Demo.format($0) }.joined(separator: " ")
+            return arcMode.command(points)
         }
     }
 

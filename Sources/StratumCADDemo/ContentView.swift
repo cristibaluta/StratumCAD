@@ -48,6 +48,11 @@ struct ContentView: View {
                 Section("Arcs") {
                     demoButton("Arc: Three Points") { DemoArcs().demoThreePoints() }
                     demoButton("Arc: Start, Center, End") { DemoArcs().demoStartCenterEnd() }
+                    demoButton("Arc: Center, Radius, Angles") { DemoArcs().demoCenterRadiusAngles() }
+                    demoButton("Arc: Included Angle") { DemoArcs().demoIncludedAngle() }
+                    demoButton("Arc: Center, Start, End") { DemoArcs().demoCenterFirst() }
+                    demoButton("Arc: Start, End, Angle") { DemoArcs().demoStartEndAngle() }
+                    demoButton("Arc: Start, End, Radius") { DemoArcs().demoStartEndRadius() }
                     demoButton("Shared End Points (Arcs)") { DemoArcs().demoSharedEndpoints() }
                     demoButton("Arc From a Line (Center)") { DemoArcs().demoCenterFromReferences() }
                     demoButton("Slot From Lines and Arcs") { DemoArcs().demoSlot() }
@@ -215,13 +220,24 @@ struct ContentView: View {
                         Button("Close") { Task { await workspace.finish(close: true) } }
                             .disabled(workspace.pending.count < 3)
                     }
+                    if tool == .arc {
+                        Picker("Arc", selection: $workspace.arcMode) {
+                            ForEach(ArcMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                    }
                     if tool == .polygon {
                         Stepper("Sides: \(workspace.polygonSides)", value: $workspace.polygonSides, in: 3...12)
                     }
                     Button("Cancel") { workspace.cancelDrawing() }
                         .keyboardShortcut(.cancelAction)
                         .disabled(workspace.pending.isEmpty)
-                    Text(tool.hint(pointCount: workspace.pending.count))
+                    Text(tool == .arc
+                         ? workspace.arcMode.hint(clickIndex: workspace.pending.count)
+                         : tool.hint(pointCount: workspace.pending.count))
                         .font(.caption)
                 }
             }

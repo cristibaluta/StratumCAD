@@ -419,15 +419,24 @@ CIRCLE #12.end 10         a center given as a reference is shared, not copied
 
 2P and 3P store only the new center and the radius, not the points typed. Circles are flattened in the render batch with a segment count that is a multiple of four, so the quadrant points are vertices. `CAD.Primitive.flattened(maxError:)` handles circles and arcs. The demo has a Points and Circles group, and its Point and Circle mouse tools send POINT and CIRCLE.
 
-Step 5.2 is implemented, with its tests deliberately not written yet (🟡). Syntax:
+Step 5.2 is implemented, with its tests deliberately not written yet (🟡). It was then extended with the other usual ways to draw an arc. Syntax:
 
 ```text
-ARC -40,0 0,40 40,0       three points: start, a point on the arc, end (alias A)
-ARC 40,0 C 0,0 0,40       start, center, end: counter-clockwise from the start
-ARC #4.start 0,30 #4.end  start and end on existing points: shared, not copied
+ARC -40,0 0,40 40,0           three points: start, a point on the arc, end (alias A)
+ARC 40,0 C 0,0 0,40           start, center, end: counter-clockwise from the start
+ARC 40,0 C 0,0 A 90           start, center, included angle
+ARC C 0,0 40,0 0,40           center, start, end
+ARC C 0,0 40,0 A 90           center, start, included angle
+ARC C 0,0 40 30 120           center, radius, start angle, end angle (degrees)
+ARC C 0,0 40 30 A 90          center, radius, start angle, included angle
+ARC -40,0 E 40,0 A 90         start, end, included angle
+ARC -40,0 E 40,0 R 50         start, end, radius
+ARC #4.start 0,30 #4.end      start and end on existing points: shared, not copied
 ```
 
-An arc stores its center, start and end points; the second point of the three-point form is not stored. In the start-center-end form the end point only gives the direction, so a new end point is placed on the circle; an existing end point is not moved and must already be on the circle. The demo has an Arcs group, and its Arc mouse tool takes three clicks.
+Angles are in degrees, counter-clockwise from +X. An included angle is positive counter-clockwise and negative clockwise, and must be less than a full turn. The forms with an end point and the forms with two angles run counter-clockwise from the start; with start, end and radius a positive radius gives the arc of less than half a circle and a negative radius the longer one.
+
+An arc stores its center, start and end points; the second point of the three-point form is not stored. Where the end point only gives a direction (start, center, end), a new end point is placed on the circle; an existing end point is not moved and must already be on the circle. The demo has an Arcs group, and its Arc mouse tool takes three clicks in one of three modes (3 points, start-center-end, center-start-end).
 
 Step 5.3 is implemented, with its tests deliberately not written yet (🟡). Syntax:
 
