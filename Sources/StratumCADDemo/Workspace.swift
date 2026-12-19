@@ -123,6 +123,8 @@ enum DrawTool: String, CaseIterable, Identifiable {
 @MainActor
 final class CursorReadout: ObservableObject {
     @Published var point: SIMD2<Double>? = nil
+    /// What the Pick tool found under the cursor, as one line. Nil when the tool is off.
+    @Published var pick: String? = nil
 
     var text: String {
         guard let point else {
@@ -154,6 +156,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var history: [HistoryEntry] = []
     // What the canvas draws.
     @Published private(set) var documentBatches: [GPUBatch] = []
+    /// The probes of a demo: a ring of the pick distance, and a line to the object found.
+    @Published private(set) var overlayBatches: [GPUBatch] = []
     @Published private(set) var info = DemoInfo()
     @Published private(set) var errorMessage: String? = nil
     @Published private(set) var canUndo = false
@@ -165,6 +169,26 @@ final class Workspace: ObservableObject {
         didSet {
             if tool != oldValue {
                 cancelDrawing()
+            }
+            if tool != nil && picking {
+                picking = false
+            }
+        }
+    }
+    /// The Pick tool: the mouse finds the nearest object instead of drawing (step 6.2).
+    @Published var picking = false {
+        didSet {
+            guard picking != oldValue else {
+                return
+            }
+            if picking {
+                tool = nil
+            }
+            cancelDrawing()
+            pickBlock = nil
+            readout.pick = nil
+            Task {
+                await refresh()
             }
         }
     }
@@ -186,6 +210,11 @@ final class Workspace: ObservableObject {
     let readout = CursorReadout()
     let previewChannel = PreviewChannel()
     static let snapStep = 5.0
+    /// The pick distance of the Pick tool, in screen points.
+    static let pickAperture = CAD.defaultPickAperture
+    /// Model units per screen point, reported by the canvas. Picking needs it to turn the pick distance
+    /// in pixels into model units.
+    var viewPixelSize = 0.2
     /// Model units per pixel the circles are flattened for. The canvas shows about 0.2 mm per pixel
     /// at the start, so this keeps circles round after zooming in a few times.
     static let flattenPixelSize = 0.05
@@ -193,6 +222,10 @@ final class Workspace: ObservableObject {
     private let builder = Demo()
     private var session = CADSession()
     private var demoBlocks: [DemoInfo.Block] = []
+    private var probes: [Demo.Probe] = []
+    /// What the last click of the Pick tool found; cleared by the next command.
+    private var pickBlock: DemoInfo.Block? = nil
+    private var pickGeneration = 0
     private var cursor: SIMD2<Double>? = nil
     /// For the polyline tool: whether the segment that ends on each clicked point after the first is an arc.
     private var arcFlags: [Bool] = []
@@ -212,7 +245,7 @@ final class Workspace: ObservableObject {
 
     /// Everything the canvas draws, back to front.
     var canvasBatches: [GPUBatch] {
-        gridBatches + documentBatches
+        gridBatches + documentBatches + overlayBatches
     }
 
     // MARK: - Demos and commands
@@ -224,6 +257,8 @@ final class Workspace: ObservableObject {
         history = []
         errorMessage = nil
         demoBlocks = demo.info.blocks
+        probes = demo.probes
+        pickBlock = nil
         for command in demo.commands {
             await send(command)
         }
@@ -248,6 +283,7 @@ final class Workspace: ObservableObject {
     }
 
     private func send(_ command: String) async {
+        pickBlock = nil
         let result = await session.execute(command)
         if result.succeeded {
             errorMessage = nil
@@ -280,7 +316,133 @@ final class Workspace: ObservableObject {
             .init("Objects", "\(space.entities.count)"),
             .init("Undo / Redo", "\(canUndo ? "yes" : "no") / \(canRedo ? "yes" : "no")")
         ])
-        info = DemoInfo(blocks: demoBlocks + [document])
+        var blocks = demoBlocks + [document]
+        if let probeBlock = await evaluateProbes() {
+            blocks.append(probeBlock)
+        }
+        if let pickBlock {
+            blocks.append(pickBlock)
+        }
+        info = DemoInfo(blocks: blocks)
+    }
+
+    // MARK: - Picking
+
+    /// Asks the library for every probe of the demo, draws the answers and returns them as a block for the panel.
+    private func evaluateProbes() async -> DemoInfo.Block? {
+        guard !probes.isEmpty else {
+            overlayBatches = []
+            return nil
+        }
+        let snapshot = await session.snapshot()
+        var rows: [DemoInfo.Row] = []
+        var vertices: [RenderVertex] = []
+        for (index, probe) in probes.enumerated() {
+            let found = await session.pickCandidates(at: probe.point,
+                                                     aperture: probe.aperture,
+                                                     pixelSize: probe.pixelSize)
+            let label = "\(index + 1). \(probe.name)"
+            guard let hit = found.first else {
+                rows.append(DemoInfo.Row(label, "nothing within \(Demo.format(probe.radius)) mm"))
+                vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeMissColor)
+                vertices += Demo.crossVertices(center: probe.point,
+                                               size: probe.radius * 0.25,
+                                               color: Demo.probeMissColor)
+                continue
+            }
+            var value = "\(hit.reference) \(Workspace.kindName(of: hit.entity, in: snapshot)), \(Demo.format(hit.distance)) mm"
+            if found.count > 1 {
+                value += ", \(found.count) found"
+            }
+            rows.append(DemoInfo.Row(label, value))
+            vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeHitColor)
+            vertices += Demo.crossVertices(center: probe.point, size: probe.radius * 0.25, color: Demo.probeHitColor)
+            vertices += Demo.segmentVertices(from: probe.point, to: hit.point, color: Demo.pickColor)
+        }
+        if let batch = builder.makeBatch(vertices) {
+            overlayBatches = [batch]
+        } else {
+            overlayBatches = []
+        }
+        return DemoInfo.Block(title: "Probes", rows: rows)
+    }
+
+    private static func kindName(of entity: CAD.ID, in snapshot: CAD.Snapshot) -> String {
+        guard let curve = snapshot.document.modelSpace.entities[entity]?.curve else {
+            return "object"
+        }
+        return Demo.kindName(of: curve)
+    }
+
+    /// Finds the object under the cursor and draws it in the pick colour, with a ring of the pick distance.
+    private func updatePick() {
+        pickGeneration += 1
+        let token = pickGeneration
+        guard picking, let cursor else {
+            previewBatches = []
+            readout.pick = picking ? "Pick: move over the canvas" : nil
+            return
+        }
+        let pixelSize = viewPixelSize
+        Task {
+            let snapshot = await session.snapshot()
+            guard token == pickGeneration else {
+                return
+            }
+            let radius = Workspace.pickAperture * pixelSize
+            let hits = snapshot.pickCandidates(at: cursor,
+                                               aperture: Workspace.pickAperture,
+                                               pixelSize: pixelSize)
+            var batches: [GPUBatch] = []
+            var vertices: [RenderVertex] = []
+            if let hit = hits.first {
+                let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize,
+                                                 origin: .zero,
+                                                 entities: [hit.entity])
+                batches += builder.gpuBatches(from: batch, color: Demo.pickColor)
+                vertices += Demo.ringVertices(center: cursor, radius: radius, color: Demo.probeHitColor)
+                vertices += Demo.crossVertices(center: hit.point, size: radius * 0.5, color: Demo.pickColor)
+                var text = "Pick \(hit.reference) \(Workspace.kindName(of: hit.entity, in: snapshot)), \(Demo.format(hit.distance)) mm"
+                if hits.count > 1 {
+                    text += ", \(hits.count) found"
+                }
+                readout.pick = text
+            } else {
+                vertices += Demo.ringVertices(center: cursor, radius: radius, color: Demo.probeMissColor)
+                readout.pick = "Pick: nothing within \(Demo.format(Workspace.pickAperture)) px"
+            }
+            if let ring = builder.makeBatch(vertices) {
+                batches.append(ring)
+            }
+            previewBatches = batches
+        }
+    }
+
+    /// A click of the Pick tool: lists what is within the pick distance, nearest first.
+    private func clickPick(_ point: SIMD2<Double>) {
+        let pixelSize = viewPixelSize
+        Task {
+            let snapshot = await session.snapshot()
+            let hits = snapshot.pickCandidates(at: point,
+                                               aperture: Workspace.pickAperture,
+                                               pixelSize: pixelSize)
+            guard let hit = hits.first else {
+                pickBlock = DemoInfo.Block(title: "Pick", rows: [
+                    .init("At", Demo.format(point)),
+                    .init("Found", "nothing within \(Demo.format(Workspace.pickAperture)) px")
+                ])
+                await refresh()
+                return
+            }
+            pickBlock = DemoInfo.Block(title: "Pick", rows: [
+                .init("At", Demo.format(point)),
+                .init("Object", "\(hit.reference) \(Workspace.kindName(of: hit.entity, in: snapshot))"),
+                .init("Nearest point", Demo.format(hit.point)),
+                .init("Distance", "\(Demo.format(hit.distance)) mm = \(Demo.format(hit.distance / pixelSize)) px"),
+                .init("Candidates", hits.map { $0.reference }.joined(separator: " "))
+            ])
+            await refresh()
+        }
     }
 
     // MARK: - Saving
@@ -319,10 +481,18 @@ final class Workspace: ObservableObject {
     func hover(_ point: SIMD2<Double>?) {
         cursor = point.map(snapped)
         readout.point = cursor
-        updatePreview()
+        if picking {
+            updatePick()
+        } else {
+            updatePreview()
+        }
     }
 
     func click(_ point: SIMD2<Double>) {
+        if picking {
+            clickPick(point)
+            return
+        }
         guard let tool else {
             return
         }

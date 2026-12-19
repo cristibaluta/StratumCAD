@@ -509,11 +509,25 @@ The shape is a centripetal Catmull-Rom spline: one cubic piece between each two 
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | 6.1 | Curve intersections: line-line, line-circle, circle-circle, arc cases | Tests pass for tangent, overlapping and near-miss cases |
-| 6.2 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
+| 6.2 🟡 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
 | 6.3 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
 | 6.4 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
 | 6.5 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
 | 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
+
+Step 6.2 is implemented, with its tests deliberately not written yet (🟡). It is a query on a snapshot and never changes the document:
+
+```swift
+let hit = await session.pick(at: cursor, aperture: 6, pixelSize: 0.2)   // CAD.PickHit?
+hit?.reference                                                           // "#12", ready for command text
+let all = await session.pickCandidates(at: cursor, aperture: 6, pixelSize: 0.2)
+```
+
+`aperture` is the pick distance in screen pixels (default `CAD.defaultPickAperture`, 6) and `pixelSize` is the model units per pixel of the app's view, so the library converts the distance and the same 6 pixels reach further when the drawing is zoomed out. The same queries exist on `CAD.Snapshot` (`pick`, `pickCandidates`) and, in model units, on `CAD.Document` (`pick(at:aperture:)`, `pickCandidates(at:aperture:)`). A `CAD.PickHit` has the entity ID, the nearest point on it, the distance in model units, and the parameter of that point.
+
+Rules: the nearest object within the distance wins, and `pickCandidates` lists every object within it, nearest first, so the app can cycle through them when the user clicks again on the same spot. A circle or arc is picked on its curve, never on its inside, and an arc only where it is (the rest of its circle is not drawn). A POINT object is picked at its position and a spline on its curve. Hidden objects and objects on a hidden or frozen layer are not picked, because they are not drawn; objects on a locked layer and construction geometry are. Raw records and curves with a missing point are not picked. Objects at the same distance, within the join tolerance (two lines at a corner, two lines lying over each other, a point on a line), come out with the highest ID first, which is the object made last and drawn on top. A distance of zero finds only what is exactly under the point; a negative distance, or a pixel size that is not a positive finite number, finds nothing.
+
+The demo has a Picking group: each demo draws a crowded or tricky drawing with ordinary commands, lists probe points, and shows the library's answer for each one (a ring of the pick distance and a line to the object found, with the answers in the panel). The Pick toggle in the canvas panel does the same live: the nearest object under the mouse turns cyan, and a click lists the object, its nearest point and all candidates.
 
 ### Phase 7. Modify commands
 

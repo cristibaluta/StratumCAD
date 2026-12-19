@@ -125,6 +125,13 @@ struct ContentView: View {
                     demoButton("Circle and Circle") { DemoIntersections().demoCircles() }
                     demoButton("Arcs") { DemoIntersections().demoArcs() }
                 }
+                Section("Picking") {
+                    demoButton("Nearest Object") { DemoPicking().demoNearestObject() }
+                    demoButton("Crowded Lines") { DemoPicking().demoCrowdedLines() }
+                    demoButton("Pick Distance in Pixels") { DemoPicking().demoAperture() }
+                    demoButton("Equal Distances") { DemoPicking().demoTies() }
+                    demoButton("Crowded Drawing") { DemoPicking().demoCrowdedDrawing() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
@@ -208,6 +215,7 @@ struct ContentView: View {
                             resetViewToken: resetViewToken,
                             onHover: { workspace.hover($0) },
                             onClick: { workspace.click($0) },
+                            onScale: { workspace.viewPixelSize = $0 },
                             onRightClick: { Task { await workspace.finish() } })
                 .overlay(alignment: .top) {
                     if let message = workspace.errorMessage {
@@ -265,6 +273,15 @@ struct ContentView: View {
                 }
                 .toggleStyle(.button)
                 Button("Reset View") { resetViewToken += 1 }
+                Toggle(isOn: $workspace.picking) {
+                    Label("Pick", systemImage: "scope")
+                }
+                .toggleStyle(.button)
+                .help("Hover to find the nearest object within \(Demo.format(Workspace.pickAperture)) px, click to list it")
+            }
+            if workspace.picking {
+                Text("Hover: the nearest object turns cyan | Click: list it in the panel")
+                    .font(.caption)
             }
             if let tool = workspace.tool {
                 HStack(spacing: 8) {
@@ -360,7 +377,12 @@ private struct CursorLabel: View {
     @ObservedObject var readout: CursorReadout
 
     var body: some View {
-        Text(readout.text)
-            .font(.system(.caption, design: .monospaced))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(readout.text)
+            if let pick = readout.pick {
+                Text(pick)
+            }
+        }
+        .font(.system(.caption, design: .monospaced))
     }
 }

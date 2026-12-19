@@ -58,6 +58,8 @@ struct MetalCanvasView: NSViewRepresentable {
     /// The mouse moved over the canvas (model coordinates), or left it (nil).
     var onHover: (SIMD2<Double>?) -> Void = { _ in }
     var onClick: (SIMD2<Double>) -> Void = { _ in }
+    /// Model units per screen point, reported before every hover and click. Picking needs it.
+    var onScale: (Double) -> Void = { _ in }
     var onRightClick: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
@@ -135,7 +137,16 @@ struct MetalCanvasView: NSViewRepresentable {
             return camera.modelPoint(ndc: ndc)
         }
 
+        /// Tells the app how many model units one screen point is worth at the current zoom.
+        private func reportScale() {
+            guard let camera = renderer?.camera, let view else {
+                return
+            }
+            parent.onScale(Double(camera.unitsPerPoint(viewHeight: Float(view.bounds.height))))
+        }
+
         func handleHover(_ location: CGPoint) {
+            reportScale()
             parent.onHover(modelPoint(at: location))
         }
 
@@ -163,6 +174,7 @@ struct MetalCanvasView: NSViewRepresentable {
             guard let point = modelPoint(at: gesture.location(in: gesture.view)) else {
                 return
             }
+            reportScale()
             parent.onClick(point)
         }
 

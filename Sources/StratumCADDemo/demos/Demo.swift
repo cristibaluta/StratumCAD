@@ -21,6 +21,24 @@ class Demo {
         /// Complete commands, replayed in order on an empty document.
         let commands: [String]
         var info: DemoInfo = DemoInfo()
+        /// Points to pick at once the commands have run (step 6.2). They are asked again after every change.
+        var probes: [Probe] = []
+    }
+
+    /// One pick query that a demo asks the library, and the canvas draws: a ring of the pick distance
+    /// around the point, and a line to the object that was found.
+    struct Probe {
+        let name: String
+        let point: SIMD2<Double>
+        /// The pick distance in screen pixels.
+        var aperture: Double = CAD.defaultPickAperture
+        /// Model units per screen pixel the query is made for.
+        var pixelSize: Double = 0.5
+
+        /// The pick distance in model units, which is the radius of the ring.
+        var radius: Double {
+            aperture * pixelSize
+        }
     }
 
     // MARK: - Colors
@@ -29,6 +47,11 @@ class Demo {
     /// Half the width of the cross that marks a POINT object, in model units (mm).
     static let pointMarkerSize: Float = 1.5
     static let previewColor = SIMD4<Float>(1.0, 0.6, 0.1, 1.0)
+    /// The object under the cursor in the Pick tool, and the line from a probe to the object it found.
+    static let pickColor = SIMD4<Float>(0.2, 0.9, 1.0, 1.0)
+    /// A probe that found an object, and one that found nothing.
+    static let probeHitColor = SIMD4<Float>(1.0, 0.9, 0.2, 1.0)
+    static let probeMissColor = SIMD4<Float>(1.0, 0.3, 0.3, 1.0)
 
     /// AutoCAD colour indices 1 to 7 on a dark background; anything else is a neutral grey.
     static func color(_ c: CAD.Color) -> SIMD4<Float> {
@@ -61,6 +84,53 @@ class Demo {
 
     static func format(_ p: SIMD2<Double>) -> String {
         "\(format(p.x)),\(format(p.y))"
+    }
+
+    // MARK: - Picking overlays
+
+    /// A ring of `radius` around `center`, as a line list.
+    static func ringVertices(center: SIMD2<Double>,
+                             radius: Double,
+                             color: SIMD4<Float>,
+                             segments: Int = 32) -> [RenderVertex] {
+        var out: [RenderVertex] = []
+        for i in 0..<segments {
+            let a0 = 2 * Double.pi * Double(i) / Double(segments)
+            let a1 = 2 * Double.pi * Double(i + 1) / Double(segments)
+            let p0 = center + SIMD2(cos(a0), sin(a0)) * radius
+            let p1 = center + SIMD2(cos(a1), sin(a1)) * radius
+            out.append(RenderVertex(position: SIMD3(Float(p0.x), Float(p0.y), 0), color: color, dist: 0))
+            out.append(RenderVertex(position: SIMD3(Float(p1.x), Float(p1.y), 0), color: color, dist: 0))
+        }
+        return out
+    }
+
+    /// A segment from `a` to `b`, as a line list.
+    static func segmentVertices(from a: SIMD2<Double>,
+                                to b: SIMD2<Double>,
+                                color: SIMD4<Float>) -> [RenderVertex] {
+        [RenderVertex(position: SIMD3(Float(a.x), Float(a.y), 0), color: color, dist: 0),
+         RenderVertex(position: SIMD3(Float(b.x), Float(b.y), 0), color: color, dist: 0)]
+    }
+
+    /// A small plus sign at `center`, `size` being the length of each arm.
+    static func crossVertices(center: SIMD2<Double>,
+                              size: Double,
+                              color: SIMD4<Float>) -> [RenderVertex] {
+        segmentVertices(from: center - SIMD2(size, 0), to: center + SIMD2(size, 0), color: color)
+            + segmentVertices(from: center - SIMD2(0, size), to: center + SIMD2(0, size), color: color)
+    }
+
+    /// What kind of object an entity is, for the info panel.
+    static func kindName(of curve: CAD.Curve) -> String {
+        switch curve {
+        case .point: return "point"
+        case .line: return "line"
+        case .circle: return "circle"
+        case .arc: return "arc"
+        case .spline: return "spline"
+        case .raw: return "raw record"
+        }
     }
 
     // MARK: - Library render batch to GPU buffers
