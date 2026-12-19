@@ -401,7 +401,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.2 🟡 | ARC (three points, start-center-end) |
 | 5.3 🟡 | RECTANG (two corners, typed width and height) |
 | 5.4 🟡 | POLYGON (center and radius, inscribed or circumscribed) |
-| 5.5 | PLINE (lines and arcs, close, path record) |
+| 5.5 🟡 | PLINE (lines and arcs, close, path record) |
 | 5.6 | SLOT |
 
 Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
@@ -459,6 +459,24 @@ POL 6 0,0 I #4.end        a corner given as a reference is shared, not copied
 ```
 
 There are 3 to 1024 sides. A polygon is that many lines sharing that many points, like a closed `LINE`, with no path record, and its center is not stored. A typed radius sets no rotation, so one side is horizontal at the bottom; a radius point sets the rotation. The demo has a Polygons group, and its Polygon mouse tool now sends POLYGON, with a Circumscribed toggle.
+
+Step 5.5 is implemented, with its tests deliberately not written yet (🟡). Syntax:
+
+```text
+PL 0,0 @40,0 @0,30            two lines, an open path
+PL 0,0 40,0 40,30 0,30 C      four lines, closed
+PL 0,0 @40,0 A @30,30 L @0,30 line, then A: an arc tangent to the line, then L: a line again
+PL -40,0 A S 0,30 40,0        S second end: an arc through a second point
+PL 0,0 A CE 0,20 20,20        CE center end: counter-clockwise around a center
+PL -40,0 A A 90 0,40          A angle end: included angle, positive counter-clockwise
+PL -40,0 A R 40 0,40          R radius end: counter-clockwise, negative radius is the longer arc
+PL 0,0 A D 90 -30,30          D degrees end: the arc leaves in the given direction
+PL #4.end @0,30               the first segment starts on an existing point: shared, not copied
+```
+
+The command starts in line mode: each point makes a straight segment from the previous one. `A` switches to arc mode and `L` back to line mode. In arc mode a plain point makes an arc tangent to the previous segment; the other forms are an option letter followed by its values. Without a previous segment the tangent is +X. `C` closes the polyline, with a line in line mode and with an arc tangent to the last segment in arc mode. Closing needs two segments, and with only two one of them must be an arc, so `PL 0,0 40,0 C` is refused. A last point on the first point without `C` is refused too, and so is a segment of zero length.
+
+The polyline is stored as separate lines and arcs sharing their end points, like `LINE` and `ARC` would make them, plus one path record with the segments in order and the closed flag (`CAD.Path`). Each arc has its center as a point of its own; a center typed as a reference is shared. IDs come out in a fixed order: the points of the polyline, the centers of its arcs, its segments, then the path. `createdIDs` lists the segments and then the path. One command is one undo step. Unlike `RECTANG` and `POLYGON`, which make no path record, a `PLINE` is one object for later commands (offset, DXF export as LWPOLYLINE). The demo has a Polylines group, and its Polyline mouse tool sends PLINE, with a Tangent arcs toggle for the segments clicked next.
 
 ### Phase 6. Selection, snapping and the first modify command
 

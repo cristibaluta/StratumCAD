@@ -80,6 +80,19 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Polygons)") { DemoPolygons().demoUndoRedo() }
                     demoButton("Bad Input (Polygons)") { DemoPolygons().demoBadInput() }
                 }
+                Section("Polylines") {
+                    demoButton("Open and Closed") { DemoPolylines().demoOpenAndClosed() }
+                    demoButton("Relative and Polar (Polylines)") { DemoPolylines().demoRelativeAndPolar() }
+                    demoButton("Tangent Arcs") { DemoPolylines().demoTangentArcs() }
+                    demoButton("Rounded Rectangle") { DemoPolylines().demoRoundedRectangle() }
+                    demoButton("Arc Through a Point") { DemoPolylines().demoThroughAPoint() }
+                    demoButton("Arc Around a Center") { DemoPolylines().demoCenter() }
+                    demoButton("Arc: Angle, Radius, Direction") { DemoPolylines().demoAngleRadiusDirection() }
+                    demoButton("Shared Points (Polylines)") { DemoPolylines().demoSharedPoints() }
+                    demoButton("Inch Input (Polylines)") { DemoPolylines().demoInches() }
+                    demoButton("Undo and Redo (Polylines)") { DemoPolylines().demoUndoRedo() }
+                    demoButton("Bad Input (Polylines)") { DemoPolylines().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
@@ -223,12 +236,16 @@ struct ContentView: View {
             }
             if let tool = workspace.tool {
                 HStack(spacing: 8) {
-                    if tool == .line {
+                    if tool == .line || tool == .polyline {
                         Button("Finish") { Task { await workspace.finish() } }
                             .keyboardShortcut(.return, modifiers: [])
                             .disabled(workspace.pending.count < 2)
                         Button("Close") { Task { await workspace.finish(close: true) } }
                             .disabled(workspace.pending.count < 3)
+                    }
+                    if tool == .polyline {
+                        Toggle("Tangent arcs", isOn: $workspace.polylineArcs)
+                            .toggleStyle(.button)
                     }
                     if tool == .arc {
                         Picker("Arc", selection: $workspace.arcMode) {

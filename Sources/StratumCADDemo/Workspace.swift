@@ -48,10 +48,10 @@ enum ArcMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// The shapes that can be drawn with the mouse. Every shape is sent as its own command: LINE, RECTANG,
+/// The shapes that can be drawn with the mouse. Every shape is sent as its own command: LINE, PLINE, RECTANG,
 /// POLYGON, POINT, CIRCLE or ARC.
 enum DrawTool: String, CaseIterable, Identifiable {
-    case line, rectangle, polygon, point, circle, arc
+    case line, polyline, rectangle, polygon, point, circle, arc
 
     var id: String {
         rawValue
@@ -60,6 +60,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .line: "Line"
+        case .polyline: "Polyline"
         case .rectangle: "Rectangle"
         case .polygon: "Polygon"
         case .point: "Point"
@@ -71,6 +72,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .line: "line.diagonal"
+        case .polyline: "waveform.path"
         case .rectangle: "rectangle"
         case .polygon: "hexagon"
         case .point: "smallcircle.filled.circle"
@@ -79,10 +81,10 @@ enum DrawTool: String, CaseIterable, Identifiable {
         }
     }
 
-    /// How many clicks complete the shape. A line has no fixed number: it goes on until it is finished.
+    /// How many clicks complete the shape. A line or polyline has no fixed number: it goes on until it is finished.
     var clicksNeeded: Int {
         switch self {
-        case .line: return 0
+        case .line, .polyline: return 0
         case .point: return 1
         case .rectangle, .polygon, .circle: return 2
         case .arc: return 3
@@ -94,6 +96,8 @@ enum DrawTool: String, CaseIterable, Identifiable {
         switch (self, pointCount) {
         case (.line, 0): "Click the first point"
         case (.line, _): "Click the next point | Right-click or Return to finish"
+        case (.polyline, 0): "Click the first point"
+        case (.polyline, _): "Click the next point | Right-click or Return to finish"
         case (.rectangle, 0): "Click the first corner"
         case (.rectangle, _): "Click the opposite corner"
         case (.polygon, 0): "Click the center"
@@ -159,6 +163,8 @@ final class Workspace: ObservableObject {
     @Published var polygonSides = 6
     @Published var polygonCircumscribed = false
     @Published var arcMode = ArcMode.threePoints
+    /// The polyline tool: the segments clicked from now on are arcs tangent to the previous segment.
+    @Published var polylineArcs = false
     var drawing: Bool {
         tool != nil
     }
@@ -177,6 +183,8 @@ final class Workspace: ObservableObject {
     private var session = CADSession()
     private var demoBlocks: [DemoInfo.Block] = []
     private var cursor: SIMD2<Double>? = nil
+    /// For the polyline tool: whether the segment that ends on each clicked point after the first is an arc.
+    private var arcFlags: [Bool] = []
     /// Not published: a new rubber band goes to the canvas directly, so it never redraws the window.
     private var previewBatches: [GPUBatch] = [] {
         didSet {
@@ -311,11 +319,14 @@ final class Workspace: ObservableObject {
         if let last = pending.last, last.distance(to: p) < 1e-9 {
             return
         }
+        if tool == .polyline && !pending.isEmpty {
+            arcFlags.append(polylineArcs)
+        }
         pending.append(p)
 
         // A point is complete after one click, an arc after three, the other shapes after two;
-        // a line goes on until it is finished.
-        if tool != .line && pending.count == tool.clicksNeeded {
+        // a line or polyline goes on until it is finished.
+        if tool != .line && tool != .polyline && pending.count == tool.clicksNeeded {
             guard let command = shapeCommand(tool, pending) else {
                 pending.removeLast()
                 return
@@ -330,14 +341,16 @@ final class Workspace: ObservableObject {
         updatePreview()
     }
 
-    /// Sends the points clicked so far as one LINE command, which is one undo step.
-    /// With `close`, the last segment goes back to the first point. Only the line tool uses this.
+    /// Sends the points clicked so far as one LINE or PLINE command, which is one undo step.
+    /// With `close`, the last segment goes back to the first point. Only the line and polyline tools use this.
     func finish(close: Bool = false) async {
-        guard tool == .line, pending.count >= 2 else {
+        guard tool == .line || tool == .polyline, pending.count >= 2 else {
             cancelDrawing()
             return
         }
-        var command = Workspace.lineCommand(pending)
+        var command = tool == .polyline
+            ? Workspace.plineCommand(pending, arcs: arcFlags)
+            : Workspace.lineCommand(pending)
         if close && pending.count >= 3 {
             command += " C"
         }
@@ -349,11 +362,28 @@ final class Workspace: ObservableObject {
     func cancelDrawing() {
         generation += 1
         pending = []
+        arcFlags = []
         previewBatches = []
     }
 
     private static func lineCommand(_ points: [SIMD2<Double>]) -> String {
         "LINE " + points.map { Demo.format($0) }.joined(separator: " ")
+    }
+
+    /// A PLINE command. `arcs[i]` says whether the segment that ends on `points[i + 1]` is an arc tangent
+    /// to the one before it. The mode word (A or L) is only written when the kind of segment changes.
+    private static func plineCommand(_ points: [SIMD2<Double>], arcs: [Bool]) -> String {
+        var parts = ["PLINE", Demo.format(points[0])]
+        var isArcMode = false
+        for (index, point) in points.dropFirst().enumerated() {
+            let wantsArc = index < arcs.count ? arcs[index] : false
+            if wantsArc != isArcMode {
+                parts.append(wantsArc ? "A" : "L")
+                isArcMode = wantsArc
+            }
+            parts.append(Demo.format(point))
+        }
+        return parts.joined(separator: " ")
     }
 
     /// The command that draws a shape from its clicked points, or nil when they make no shape
@@ -363,6 +393,16 @@ final class Workspace: ObservableObject {
         switch tool {
         case .line:
             return points.count >= 2 ? Workspace.lineCommand(points) : nil
+        case .polyline:
+            guard points.count >= 2 else {
+                return nil
+            }
+            // While drawing, the last point is the cursor, whose segment follows the toggle.
+            var flags = arcFlags
+            while flags.count < points.count - 1 {
+                flags.append(polylineArcs)
+            }
+            return Workspace.plineCommand(points, arcs: flags)
         case .rectangle:
             guard points.count == 2 else {
                 return nil
