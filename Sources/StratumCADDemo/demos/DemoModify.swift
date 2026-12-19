@@ -209,4 +209,101 @@ class DemoModify: Demo {
             "MIRROR #4 0,0 0,50 X"            // X is not an option
         ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the line from the first command is in the document")
     }
+
+    // MARK: - Step 7.3: OFFSET
+
+    /// The side point decides which side the copy goes to, and an offset can be offset again.
+    func demoOffsetLine() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "OFFSET 10 #4 30,5",              // above the line: points #5 and #6, line #7
+            "OFFSET 10 #4 30,-5",             // below it: points #8 and #9, line #10
+            "OFFSET 25 #7 30,60"              // the first offset, offset again, upwards
+        ], shows: "OFFSET takes the distance, one object and a point on the side to offset to: the copies of line #4 go above and below it, depending on the point; each copy has points of its own, so #7 can be offset again")
+    }
+
+    /// The center stays; the radius grows outside and shrinks inside.
+    func demoOffsetCircle() -> Demo.DemoResult {
+        result([
+            "CIRCLE 0,0 20",                  // center #2, circle #3
+            "OFFSET 8 #3 40,0",               // outside: center #4, circle #5, radius 28
+            "OFFSET 8 #3 5,0",                // inside: center #6, circle #7, radius 12
+            "OFFSET 8 #7 0,0"                 // inside the inner one: radius 4
+        ], shows: "a point outside the circle gives a larger one (28), a point inside a smaller one (12, then 4); all the circles share their center position but not their center point")
+    }
+
+    /// Arcs are concentric copies; inside makes the radius smaller.
+    func demoOffsetArc() -> Demo.DemoResult {
+        result([
+            "ARC 0,0 20,20 40,0",             // start #2, center #3 (20,0), end #4, arc #5
+            "OFFSET 10 #5 20,5",              // between the arc and its center: radius 10
+            "OFFSET 10 #5 20,35"              // outside: radius 30
+        ], shows: "an arc's offset is an arc around the same center, with the same angles: radius 10 on the side of the center, radius 30 on the other")
+    }
+
+    /// Corners are mitred: the offset segments are cut back or extended to meet.
+    func demoOffsetPath() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @60,0 @0,40 @-30,0",      // points #2 to #5, segments #6 to #8, path #9
+            "OFFSET 10 #6 30,10",             // inside the bend: the segments are cut back to meet
+            "OFFSET 10 #6 30,-5"              // outside the bend: they are extended to meet
+        ], shows: "naming one segment offsets the whole polyline; at the corners the offset segments are cut back (inside) or extended (outside) to where they meet, and the copy is a new polyline with its own path record")
+    }
+
+    /// A closed path gives a closed path.
+    func demoOffsetClosed() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @60,0 @0,40 @-60,0 C",    // points #2 to #5, segments #6 to #9, path #10
+            "OFFSET 8 #6 30,20",              // inwards
+            "OFFSET 8 #6 30,-30"              // outwards
+        ], shows: "a closed polyline offsets to a closed polyline, smaller for a point inside it and larger for one outside; the four corners are mitred")
+    }
+
+    /// Where the path is smooth, the offset stays smooth: lines stay tangent to the arcs.
+    func demoOffsetTangentArcs() -> Demo.DemoResult {
+        result([
+            "PL 0,0 @40,0 A @30,30 L @0,30",  // points #2 to #5, arc center #6, segments #7 to #9, path #10
+            "OFFSET 10 #7 20,10",             // on the inside of the bend: the arc gets smaller
+            "OFFSET 10 #7 30,-10"             // on the outside: the arc gets larger
+        ], shows: "the offset of a line, an arc and a line that are tangent keeps them tangent: the arc keeps its center and changes its radius (30 to 20 inside, 40 outside) and the ends meet without a corner")
+    }
+
+    /// A slot's offset is again a slot.
+    func demoOffsetSlot() -> Demo.DemoResult {
+        result([
+            "SLOT C 0,0 60,0 20",             // corners #2 to #5, centers #6 and #7, segments #8 to #11, path #12
+            "OFFSET 5 #8 30,0",               // inwards: a slot 10 wide
+            "OFFSET 5 #8 30,30"               // outwards: a slot 30 wide
+        ], shows: "the offset of a slot is a slot with the same centers: 5 inwards makes the width 10 and the end radius 5, 5 outwards makes the width 30 and the radius 15")
+    }
+
+    /// Each OFFSET is one undo step.
+    func demoOffsetUndo() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "OFFSET 10 #4 30,5",
+            "OFFSET 20 #4 30,5",
+            "U",
+            "U",
+            "REDO"
+        ], shows: "each OFFSET is one undo step with its points; the two U take back both copies, and REDO brings back the first one")
+    }
+
+    /// The failed commands change nothing. The message points at the faulty token.
+    func demoBadOffset() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",                  // points #2 and #3, line #4
+            "CIRCLE 0,30 10",                 // center #5, circle #6
+            "SPLINE 0,60 20,80 40,60",        // points #7 to #9, spline #10
+            "PL 100,0 @40,0 @0,20 @-40,0 C",  // points #11 to #14, segments #15 to #18, path #19
+            "OFFSET 0 #4 10,10",              // the distance must be above zero
+            "OFFSET #4 5 10,10",              // the distance comes first
+            "OFFSET 5 #4 30,0",               // the point is on the line
+            "OFFSET 5 #4 90,0",               // the point is in line with it
+            "OFFSET 5 #2 10,10",              // #2 is a point
+            "OFFSET 10 #6 0,30",              // the circle would vanish
+            "OFFSET 5 #10 20,90",             // a spline has no exact offset
+            "OFFSET 15 #15 120,10"            // the 20 high rectangle would fold back
+        ], shows: "each failed command is refused with the faulty token marked and changes nothing; only the four objects drawn first are in the document")
+    }
 }

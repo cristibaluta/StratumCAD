@@ -160,6 +160,15 @@ struct ContentView: View {
                     demoButton("Mirror and Erase Originals") { DemoModify().demoMirrorErase() }
                     demoButton("Rotate, Scale, Mirror, Undo") { DemoModify().demoTransformUndo() }
                     demoButton("Bad Input (Rotate, Scale, Mirror)") { DemoModify().demoBadTransforms() }
+                    demoButton("Offset a Line") { DemoModify().demoOffsetLine() }
+                    demoButton("Offset a Circle") { DemoModify().demoOffsetCircle() }
+                    demoButton("Offset an Arc") { DemoModify().demoOffsetArc() }
+                    demoButton("Offset a Polyline") { DemoModify().demoOffsetPath() }
+                    demoButton("Offset a Closed Polyline") { DemoModify().demoOffsetClosed() }
+                    demoButton("Offset Tangent Arcs") { DemoModify().demoOffsetTangentArcs() }
+                    demoButton("Offset a Slot") { DemoModify().demoOffsetSlot() }
+                    demoButton("Offset and Undo") { DemoModify().demoOffsetUndo() }
+                    demoButton("Bad Input (Offset)") { DemoModify().demoBadOffset() }
                 }
                 Section("References") {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }

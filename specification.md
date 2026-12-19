@@ -600,7 +600,7 @@ Ordered from easiest to hardest. Each has a transcript test with undo.
 | --- | --- |
 | 7.1 🟡 | MOVE, COPY |
 | 7.2 🟡 | ROTATE, SCALE, MIRROR |
-| 7.3 | OFFSET |
+| 7.3 🟡 | OFFSET |
 | 7.4 | TRIM, EXTEND |
 | 7.5 | FILLET, CHAMFER |
 
@@ -639,6 +639,20 @@ ROTATE, SCALE and MIRROR with `E` change the positions of the points the objects
 MOVE and COPY share this code with the new commands now: a `PlaneTransform` says where each point goes, and the objects are either changed in place or copied through it.
 
 The demo's Modify group has Rotate, Rotate a Path, Rotate Shared Points, Scale, Scale a Path, Mirror, Mirror Arcs (the arc runs the other way round), Mirror and Erase Originals, Rotate, Scale, Mirror, Undo, and Bad Input.
+
+Step 7.3 is implemented, with its tests deliberately not written yet (🟡). `OFFSET` takes a distance, one object and a point on the side to offset to:
+
+```text
+OFFSET 10 #4 30,5             a line, 10 away, on the side of the point 30,5
+O 8 #3 0,0                    a circle: a point inside makes it smaller, outside larger
+OFFSET 5 #6 30,20             a polyline or slot (any one segment names it)
+```
+
+The distance is a length above zero. The side point must not be on the object, nor in line with a line. A line moves sideways. A circle and an arc keep their center and change their radius, and an offset that takes the radius to zero or below is refused. A path of lines and arcs (`PLINE`, `SLOT`) is offset segment by segment and the neighbours are joined: where the offset segments already meet (the path is smooth there, as at tangent arcs) they stay joined, and at a corner they are cut back or extended to where they meet (a mitre). A closed path gives a closed path. The side of a path is the side of its nearest segment, as seen when travelling along the path. An offset that would turn a segment back on itself is refused, for example a rectangle 20 high offset inwards by 15. An offset that crosses itself somewhere other than at a corner is not detected yet. Points and splines are refused, since the offset of a spline is not a spline.
+
+The copy has points of its own, the same layer, color, linetype and lineweight, and a path record when a path was offset. IDs come out in a fixed order: the points of the new path, the centers of its arcs, its segments, then the path. `createdIDs` lists the new entities and the path. The link to the original, with one editable distance, arrives with phase 9, when constraints can exist. One `OFFSET` is one undo step.
+
+The demo's Modify group has Offset a Line, a Circle, an Arc, a Polyline, a Closed Polyline, Tangent Arcs and a Slot, Offset and Undo, and Bad Input (Offset).
 
 ### Phase 8. Layers and properties
 
