@@ -235,7 +235,7 @@ public enum CommandParser {
         throw fail("unrecognised token \"\(s)\"")
     }
 
-    private static func parseReference(_ s: String, _ fail: (String) -> CommandError) throws -> Reference {
+    static func parseReference(_ s: String, _ fail: (String) -> CommandError) throws -> Reference {
         let body = s.dropFirst()
         let pieces = body.split(separator: ".", omittingEmptySubsequences: false)
         guard pieces.count <= 2, let idText = pieces.first, let id = CAD.ID(idText), id != 0 else {

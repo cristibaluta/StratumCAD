@@ -280,6 +280,7 @@ final class Workspace: ObservableObject {
     private var probes: [Demo.Probe] = []
     private var boxes: [Demo.SelectionBox] = []
     private var snapProbes: [Demo.SnapProbe] = []
+    private var clickProbes: [Demo.ClickProbe] = []
     /// What the last click of the Pick tool found; cleared by the next command.
     private var pickBlock: DemoInfo.Block? = nil
     private var pickGeneration = 0
@@ -317,6 +318,7 @@ final class Workspace: ObservableObject {
         probes = demo.probes
         boxes = demo.boxes
         snapProbes = demo.snaps
+        clickProbes = demo.clicks
         pickBlock = nil
         selection = CAD.Selection()
         for command in demo.commands {
@@ -385,6 +387,9 @@ final class Workspace: ObservableObject {
         }
         if let snapBlock = await evaluateSnapProbes() {
             blocks.append(snapBlock)
+        }
+        if let clickBlock = await evaluateClickProbes() {
+            blocks.append(clickBlock)
         }
         selection = selection.pruned(in: snapshot.document)
         if selection.isEmpty {
@@ -584,6 +589,88 @@ final class Workspace: ObservableObject {
         return DemoInfo.Block(title: "Snaps", rows: rows)
     }
 
+    /// Turns each click of the demo into command text with the library, previews the command with that text
+    /// and draws the answer: a ring and the marker of the snap (or the picked object) for the click, the
+    /// geometry the command would add in orange, and the objects it would erase in red. Adds to
+    /// `overlayBatches`. Nothing is run: the document is not changed.
+    private func evaluateClickProbes() async -> DemoInfo.Block? {
+        guard !clickProbes.isEmpty else {
+            return nil
+        }
+        let snapshot = await session.snapshot()
+        var rows: [DemoInfo.Row] = []
+        var vertices: [RenderVertex] = []
+        var batches: [GPUBatch] = []
+        for (index, probe) in clickProbes.enumerated() {
+            let label = "\(index + 1). \(probe.name)"
+            let click: CAD.ClickReference?
+            switch probe.target {
+            case .point:
+                click = await session.pointReference(at: probe.point,
+                                                     aperture: probe.aperture,
+                                                     pixelSize: probe.pixelSize,
+                                                     from: probe.from,
+                                                     kinds: probe.kinds ?? Set(CAD.SnapKind.allCases))
+            case .object:
+                click = await session.objectReference(at: probe.point,
+                                                      aperture: probe.aperture,
+                                                      pixelSize: probe.pixelSize)
+            }
+            if let from = probe.from {
+                vertices += Demo.crossVertices(center: from, size: probe.radius * 0.5, color: Demo.pickColor)
+            }
+
+            let text: String
+            if let click {
+                text = click.text
+                vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeHitColor)
+                vertices += Demo.segmentVertices(from: probe.point, to: click.point, color: Demo.probeHitColor)
+                if case .snap(let kind) = click.source {
+                    vertices += Demo.snapMarkerVertices(kind: kind,
+                                                        at: click.point,
+                                                        size: probe.radius * 0.4,
+                                                        color: Demo.snapColor)
+                }
+            } else if probe.target == .point {
+                // Nothing to snap to: the click itself, as coordinates.
+                text = Demo.format(probe.point)
+                vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeMissColor)
+                vertices += Demo.crossVertices(center: probe.point, size: probe.radius * 0.25, color: Demo.probeMissColor)
+            } else {
+                rows.append(DemoInfo.Row(label, "nothing within \(Demo.format(probe.radius)) mm"))
+                vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeMissColor)
+                continue
+            }
+
+            let command = probe.command.replacingOccurrences(of: "{}", with: text)
+            var value = text
+            if click == nil {
+                value += " (no snap: the click)"
+            } else if click?.isReference == false {
+                value += " (coordinates)"
+            }
+            rows.append(DemoInfo.Row(label, value))
+            let preview = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
+            if preview.succeeded {
+                rows.append(DemoInfo.Row("   runs", command))
+                batches += builder.gpuBatches(from: preview.batch, color: Demo.previewColor)
+                if !preview.removedEntities.isEmpty {
+                    let removed = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize,
+                                                       origin: .zero,
+                                                       entities: preview.removedEntities)
+                    batches += builder.gpuBatches(from: removed, color: Demo.probeMissColor)
+                }
+            } else {
+                rows.append(DemoInfo.Row("   refused", preview.messages.first?.text ?? command))
+            }
+        }
+        if let batch = builder.makeBatch(vertices) {
+            overlayBatches.append(batch)
+        }
+        overlayBatches += batches
+        return DemoInfo.Block(title: "Clicks", rows: rows)
+    }
+
     /// The Snap tool under the mouse: the snap marker, a ring of the snap distance, and a line from the origin.
     private func updateSnapHover() {
         pickGeneration += 1
@@ -648,6 +735,7 @@ final class Workspace: ObservableObject {
                 rows.append(.init("Snap", Demo.snapName(best.kind)))
                 rows.append(.init("Point", Demo.format(best.point)))
                 rows.append(.init("Reference", best.reference ?? "none"))
+                rows.append(.init("Command text", best.commandText))
                 rows.append(.init("Candidates", Workspace.shortened(found.map { Demo.snapName($0.kind) }.joined(separator: ", "))))
                 snapOrigin = best.point
             } else {

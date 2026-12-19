@@ -27,6 +27,35 @@ class Demo {
         var boxes: [SelectionBox] = []
         /// Snap queries to run once the commands have run (step 6.4). Asked again after every change.
         var snaps: [SnapProbe] = []
+        /// Clicks that become command text (step 6.5). Asked again after every change.
+        var clicks: [ClickProbe] = []
+    }
+
+    /// One click that a demo turns into command text with the library (step 6.5), and the command it then
+    /// previews with that text. The canvas draws a ring around the click, the marker of the snap (or the
+    /// object picked), and what the command would do: new geometry in orange, erased objects in red.
+    struct ClickProbe {
+        enum Target {
+            /// A point argument: `session.pointReference(at:)`, or the coordinates when nothing snaps.
+            case point
+            /// An object argument: `session.objectReference(at:)`.
+            case object
+        }
+
+        let name: String
+        let point: SIMD2<Double>
+        /// The command, with `{}` where the click goes.
+        let command: String
+        var target: Target = .point
+        /// The point being drawn from, for tangent and perpendicular snaps.
+        var from: SIMD2<Double>? = nil
+        var kinds: Set<CAD.SnapKind>? = nil
+        var aperture: Double = CAD.defaultSnapAperture
+        var pixelSize: Double = 0.25
+
+        var radius: Double {
+            aperture * pixelSize
+        }
     }
 
     /// One snap query that a demo asks the library, and the canvas draws: a ring of the snap distance

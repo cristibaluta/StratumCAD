@@ -77,3 +77,23 @@ public enum ReferenceResolver {
         return ref.id
     }
 }
+
+extension Reference {
+    /// The reference as it is written in command text: `#12` or `#12.end`.
+    public var text: String {
+        if let part {
+            return "#\(id).\(part.rawValue)"
+        }
+        return "#\(id)"
+    }
+
+    /// Reads `#12` or `#12.end` (any case for the part). Nil when the text is not a reference.
+    public init?(text: String) {
+        let trimmed = text.trimmed
+        guard trimmed.hasPrefix("#"),
+              let parsed = try? CommandParser.parseReference(trimmed, { CommandError($0) }) else {
+            return nil
+        }
+        self = parsed
+    }
+}

@@ -142,6 +142,13 @@ struct ContentView: View {
                     demoButton("Snap Priority") { DemoSnapping().demoPriority() }
                     demoButton("Tangent and Perpendicular") { DemoSnapping().demoTangentPerpendicular() }
                 }
+                Section("References") {
+                    demoButton("Clicks Become References") { DemoReferences().demoClicks() }
+                    demoButton("Erase") { DemoReferences().demoErase() }
+                    demoButton("Erase a Segment") { DemoReferences().demoEraseSegment() }
+                    demoButton("Undo and Redo (Erase)") { DemoReferences().demoUndoRedo() }
+                    demoButton("Bad References") { DemoReferences().demoBadReferences() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }

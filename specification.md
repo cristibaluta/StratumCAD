@@ -512,7 +512,7 @@ The shape is a centripetal Catmull-Rom spline: one cubic piece between each two 
 | 6.2 🟡 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
 | 6.3 🟡 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
 | 6.4 🟡 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
-| 6.5 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
+| 6.5 🟡 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
 | 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
 
 Step 6.2 is implemented, with its tests deliberately not written yet (🟡). It is a query on a snapshot and never changes the document:
@@ -564,6 +564,31 @@ A `CAD.SnapResult` has the kind, the point, the distance in model units, the obj
 Rules: when several snaps are within reach, the first kind in the priority order wins, even when a later kind is nearer; within a kind, the nearer one, then the one with the highest ID. The same kind at the same place (two lines that meet at a corner) is one snap. Endpoints are the ends of lines, arcs and open splines, and the position of a POINT object; midpoints are the middle of lines and arcs and the halfway parameter of splines (`#n.mid`); centers are those of circles and arcs, found even when the arc itself is out of reach. Intersections come from the curve intersections of step 6.1, so intersections with a spline are not covered yet, and POINT objects do not make intersections. Tangent and perpendicular snaps need `from`, the point the user is drawing from: a tangent snap is where a line from there touches a circle or arc (two points, one when `from` is on the curve, none when it is inside), and a perpendicular snap is the foot of a perpendicular on a line (only when it falls on the segment) or on a circle or arc (the two points on the line through the center, for an arc only where the arc is). Splines give endpoints, midpoints and nearest points. Nearest is the closest point on any curve. The same objects are left out as in picking.
 
 The demo has a Snapping group: each demo draws shapes with ordinary commands, lists cursor positions (some with a point to draw from, some with limited kinds) and shows the library's answer for each one: a ring around the cursor, the marker of the snap that was found and its reference in the panel. The Snap toggle in the canvas panel does the same live, with a menu of the running snaps; a click lists the snaps in reach and sets the point that tangent and perpendicular snaps are measured from.
+
+Step 6.5 is implemented, with its tests deliberately not written yet (🟡). The references themselves came with the commands (`#12`, `#12.start`, `#12.end`, `#12.mid`, `#12.center`, and `#12` for a POINT object, shared and not copied); this step adds the queries that turn a click into one, and `ERASE`, which the done-when asks for. The queries read a snapshot and never change the document:
+
+```swift
+let start = await session.commandPoint(at: click, pixelSize: 0.2)         // "#4.end", or "x,y" when nothing names the spot
+await session.execute("LINE \(start) @30<45")                              // shares the point
+
+let ref = await session.pointReference(at: click, pixelSize: 0.2)         // CAD.ClickReference?: the best snap, as text
+let obj = await session.objectReference(at: click, pixelSize: 0.2)        // CAD.ClickReference?: the picked object, "#12"
+await session.execute("ERASE \(obj?.text ?? "")")
+
+let here = try await session.resolve("#12.end")                           // ResolvedPoint: its position and point ID
+snap.commandText                                                          // a CAD.SnapResult as command text
+```
+
+`pointReference` is for a point argument: it takes the best snap within `aperture` screen pixels (same arguments as `snap(at:)`) and gives its `reference` when it has one, else its coordinates (intersection, tangent, perpendicular and nearest name nothing in the model). It is nil when nothing is in reach; `commandPoint` then gives the coordinates of the click itself, so it always returns text. `objectReference` is for an object argument and takes the pick (`pick(at:)`) as `#12`. A `CAD.ClickReference` has the `text`, the `point`, the `entity` (and `otherEntity` for an intersection), the `pointID` of the model point it is on, the `source` (`.snap(kind)` or `.object`) and `isReference`, which is true when the text names something in the model and false when it is coordinates. Coordinates are written with up to four decimals, which is far inside the join tolerance. The same queries exist on `CAD.Snapshot`; `Reference(text:)` and `reference.text` convert between a `Reference` and its text, and `CAD.Selection.references` gives `#12 #15` for a selection.
+
+```text
+ERASE #12 #15             two objects, one undo step (alias E)
+ERASE #12                 a segment of a polyline or slot takes the whole path
+```
+
+`ERASE` takes whole objects by reference. A point of an object (`#12.end`), a bare point, and an ID that is not an object are refused, pointing at the token, and when any reference is wrong nothing is erased. A path is one object: naming its path record, or any one of its segments, removes the path record and all of its segments. `RECTANG` and `POLYGON` make no path record, so each of their lines is its own object. Points that no remaining object uses go with the objects that used them (a circle's center, the loose end of a line); a point that a remaining object still uses stays, so erasing one of two lines that meet leaves the corner on the other. Constraints and dimensions that refer to anything removed are removed too. An object on a locked layer is not erased. Naming an object twice erases it once. One command is one undo step, and undo restores the objects, their points, paths and constraints. The ERASE rules of step 6.6 are in place; step 6.6 remains to be checked with its tests.
+
+The demo has a References group. In Clicks Become References each demo click is turned into text by the library and used in a command that is previewed, not run: new geometry in orange, objects that ERASE would remove in red, and the text and the command in the panel. The other demos run `ERASE` (shared points, a rectangle side against a whole slot, undo and redo, and refused references). The Snap tool in the canvas panel now also lists the command text of a click.
 
 ### Phase 7. Modify commands
 
