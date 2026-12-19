@@ -63,6 +63,8 @@ public enum SessionAction: Sendable {
     case edit
     case undo
     case redo
+    /// Sets a global parameter (`PARAM`). Session state, so no revision and no undo step.
+    case parameter
 }
 
 public struct CommandOutput: Sendable {

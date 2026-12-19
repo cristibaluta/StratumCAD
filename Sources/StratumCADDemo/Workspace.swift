@@ -526,10 +526,50 @@ final class Workspace: ObservableObject {
         clickProbes = demo.clicks
         pickBlock = nil
         selection = CAD.Selection()
+        await applyParameters(demo)
         for command in demo.commands {
             await send(command)
         }
         await refresh()
+    }
+
+    /// Puts a demo's global parameters into the new session and adds a block that lists them with their
+    /// values. A parameter that the library refuses is logged like a refused command.
+    private func applyParameters(_ demo: Demo.DemoResult) async {
+        if let json = demo.parametersJSON {
+            do {
+                try await session.loadParameters(json: json)
+                history.append(HistoryEntry(command: "LOAD PARAMETERS file",
+                                            succeeded: true,
+                                            message: "parameters file read"))
+            } catch {
+                history.append(HistoryEntry(command: "LOAD PARAMETERS file",
+                                            succeeded: false,
+                                            message: "\(error)"))
+            }
+        }
+        for parameter in demo.parameters {
+            let text = "PARAMETER \(parameter.name) = \(parameter.expression) [\(parameter.unit.rawValue)]"
+            do {
+                try await session.setParameter(parameter)
+                history.append(HistoryEntry(command: text, succeeded: true, message: nil))
+            } catch {
+                history.append(HistoryEntry(command: text, succeeded: false, message: "\(error)"))
+            }
+        }
+        let parameters = await session.globalParameters
+        guard !parameters.isEmpty else {
+            return
+        }
+        var rows: [DemoInfo.Row] = []
+        for parameter in parameters.all {
+            var value = "?"
+            if let q = parameters.value(of: parameter.name) {
+                value = Demo.format(q)
+            }
+            rows.append(DemoInfo.Row(parameter.name, "\(parameter.expression) = \(value)"))
+        }
+        demoBlocks.append(DemoInfo.Block(title: "Parameters", rows: rows))
     }
 
     /// A command typed in the command field.

@@ -29,6 +29,11 @@ class Demo {
         var snaps: [SnapProbe] = []
         /// Clicks that become command text (step 6.5). Asked again after every change.
         var clicks: [ClickProbe] = []
+        /// Global parameters set in the session, in this order, before the commands run (a refused one is
+        /// logged and skipped).
+        var parameters: [CAD.Parameter] = []
+        /// A parameters file, loaded before `parameters`.
+        var parametersJSON: String? = nil
     }
 
     /// One click that a demo turns into command text with the library (step 6.5), and the command it then
@@ -146,6 +151,15 @@ class Demo {
 
     static func format(_ p: SIMD2<Double>) -> String {
         "\(format(p.x)),\(format(p.y))"
+    }
+
+    /// `280 mm`, `90 deg` or `6`: a parameter value in the units it is kept in.
+    static func format(_ q: CAD.Quantity) -> String {
+        switch q.kind {
+        case .length: return "\(format(q.value)) mm"
+        case .angle: return "\(format(q.value)) deg"
+        case .scalar: return format(q.value)
+        }
     }
 
     // MARK: - Picking overlays

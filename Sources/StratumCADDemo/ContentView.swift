@@ -197,6 +197,12 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Erase)") { DemoReferences().demoUndoRedo() }
                     demoButton("Bad References") { DemoReferences().demoBadReferences() }
                 }
+                Section("Parameters") {
+                    demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
+                    demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }
+                    demoButton("From a Parameters File") { DemoParameters().demoFromFile() }
+                    demoButton("Bad Input (Parameters)") { DemoParameters().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }

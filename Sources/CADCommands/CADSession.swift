@@ -124,6 +124,7 @@ public actor CADSession {
         switch prepared.command.action {
         case .undo: return await undo()
         case .redo: return await redo()
+        case .parameter: return await applyParameterCommand(prepared.invocation)
         case .edit: break
         }
 
@@ -238,6 +239,22 @@ public actor CADSession {
         self.parameters = parameters
     }
 
+    /// `PARAM name value`: sets the parameter the command text describes and reports its value. It is not
+    /// a transaction: the document and its undo stack stay as they are.
+    private func applyParameterCommand(_ invocation: Invocation) async -> CommandResult {
+        do {
+            let parameter = try ParamCommand.parameter(from: invocation)
+            try setParameter(parameter)
+            return CommandResult(succeeded: true,
+                                 revision: await store.currentRevision,
+                                 changes: CAD.ChangeSet(),
+                                 messages: [CommandMessage(.info, ParamCommand.summary(of: parameter, in: parameters))],
+                                 createdIDs: [])
+        } catch {
+            return await failed(error)
+        }
+    }
+
     /// The value of an expression such as `pocket_w / 2`, in millimetres or degrees.
     public func evaluate(_ expression: String) throws -> CAD.Quantity {
         try parameters.evaluate(expression)
@@ -268,7 +285,7 @@ public actor CADSession {
         do {
             let prepared = try prepare(input, units: units, parameters: parameters)
             guard prepared.command.action == .edit else {
-                throw CommandError("UNDO and REDO cannot be previewed", range: prepared.invocation.parsed.name.range)
+                throw CommandError("UNDO, REDO and PARAM cannot be previewed", range: prepared.invocation.parsed.name.range)
             }
             let command = prepared.command
             let invocation = prepared.invocation
