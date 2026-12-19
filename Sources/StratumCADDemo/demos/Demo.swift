@@ -26,6 +26,8 @@ class Demo {
     // MARK: - Colors
 
     static let documentColor = SIMD4<Float>(0.92, 0.93, 0.95, 1.0)
+    /// Half the width of the cross that marks a POINT object, in model units (mm).
+    static let pointMarkerSize: Float = 1.5
     static let previewColor = SIMD4<Float>(1.0, 0.6, 0.1, 1.0)
 
     /// AutoCAD colour indices 1 to 7 on a dark background; anything else is a neutral grey.
@@ -63,8 +65,8 @@ class Demo {
 
     // MARK: - Library render batch to GPU buffers
 
-    /// Turns the runs of a `CAD.RenderBatch` into line-list GPU batches: one for solid lines and one
-    /// for construction geometry, which is drawn dashed. The batch's vertices are relative to its
+    /// Turns the runs and point markers of a `CAD.RenderBatch` into line-list GPU batches: one for solid
+    /// lines and one for construction geometry, which is drawn dashed. The batch's vertices are relative to its
     /// `origin`; the demo always asks for `origin: .zero`, so they are model coordinates.
     ///
     /// - Parameter color: Draws everything in this colour (used for the preview) instead of the
@@ -91,6 +93,18 @@ class Demo {
                     solid += segment
                 }
                 i += 2
+            }
+        }
+
+        // POINT objects are not lines: each one is drawn as a small X.
+        let h = Demo.pointMarkerSize
+        for marker in batch.points {
+            let color = override ?? Demo.color(marker.color)
+            let c = marker.position
+            let ends = [SIMD2<Float>(c.x - h, c.y - h), SIMD2<Float>(c.x + h, c.y + h),
+                        SIMD2<Float>(c.x - h, c.y + h), SIMD2<Float>(c.x + h, c.y - h)]
+            for e in ends {
+                solid.append(RenderVertex(position: SIMD3<Float>(e.x, e.y, 0), color: color, dist: 0))
             }
         }
 

@@ -207,6 +207,12 @@ public enum CommandParser {
             throw fail("empty token")
         }
 
+        // `2P` and `3P` are options (CIRCLE 2P ...), not numbers.
+        let upper = s.uppercased()
+        if upper == "2P" || upper == "3P" {
+            return .word(upper)
+        }
+
         let startsNumeric = ("0"..."9").contains(first) || first == "-" || first == "+" || first == "."
         if startsNumeric {
             if s.contains("<") || s.contains(",") {

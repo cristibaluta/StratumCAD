@@ -33,6 +33,18 @@ struct ContentView: View {
                     demoButton("Undo and Redo") { DemoLines().demoUndoRedo() }
                     demoButton("Bad Input") { DemoLines().demoBadInput() }
                 }
+                Section("Points and Circles") {
+                    demoButton("Points") { DemoCircles().demoPoints() }
+                    demoButton("Circle: Center and Radius") { DemoCircles().demoCenterRadius() }
+                    demoButton("Circle: Center and Diameter") { DemoCircles().demoCenterDiameter() }
+                    demoButton("Circle: Two Points") { DemoCircles().demoTwoPoints() }
+                    demoButton("Circle: Three Points") { DemoCircles().demoThreePoints() }
+                    demoButton("Shared Centers (References)") { DemoCircles().demoSharedCenters() }
+                    demoButton("Inch Input (Circles)") { DemoCircles().demoInches() }
+                    demoButton("Flower") { DemoCircles().demoFlower() }
+                    demoButton("Undo and Redo (Circles)") { DemoCircles().demoUndoRedo() }
+                    demoButton("Bad Input (Circles)") { DemoCircles().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }

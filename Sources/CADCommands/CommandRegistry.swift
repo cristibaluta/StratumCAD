@@ -50,6 +50,8 @@ public struct CommandRegistry: Sendable {
         try! r.register(UndoCommand())
         try! r.register(RedoCommand())
         try! r.register(LineCommand())
+        try! r.register(PointCommand())
+        try! r.register(CircleCommand())
         return r
     }
 }

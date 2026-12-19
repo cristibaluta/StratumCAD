@@ -1,6 +1,6 @@
 # StratumCAD specification v2
 
-18 December 2026
+19 December 2026
 
 ## Purpose and scope
 
@@ -389,7 +389,7 @@ The solver track runs in parallel, because it is the largest risk. It starts onc
 | 4.3 🟡 | The whole path through the API: execute, undo, redo, save, load | The line survives a reload and the transcript test is added to the suite |
 | 4.4 🟡 | Render batch: `snapshot.renderBatch(visible:pixelSize:origin:entities:)` returns `Float` vertices (relative to `origin`), indices, per-entity runs (ID, layer, color, linetype, lineweight, index range) and standalone points, ready for a Metal buffer | A document with a line gives the expected vertices and one run carrying the entity ID; `preview` returns the same type; a command's change set tells which runs to rebuild |
 
-Steps 4.1 to 4.4 are implemented, with their tests deliberately not written yet (🟡). In 4.4 only points and lines are drawn; arcs and circles are listed in `RenderBatch.undrawn` until they are flattened in phase 5. The first milestone is reached at step 4.3. Step 4.4 lets the app draw the result on its canvas. All later phases only add commands and queries.
+Steps 4.1 to 4.4 are implemented, with their tests deliberately not written yet (🟡). In 4.4 only points and lines are drawn; circles are flattened from step 5.1, and arcs are listed in `RenderBatch.undrawn` until step 5.2. The first milestone is reached at step 4.3. Step 4.4 lets the app draw the result on its canvas. All later phases only add commands and queries.
 
 ### Phase 5. More shapes
 
@@ -397,7 +397,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 
 | Step | Delivers |
 | --- | --- |
-| 5.1 | POINT and CIRCLE (center and radius, center and diameter, two points, three points) |
+| 5.1 🟡 | POINT and CIRCLE (center and radius, center and diameter, two points, three points) |
 | 5.2 | ARC (three points, start-center-end) |
 | 5.3 | RECTANG (two corners, typed width and height) |
 | 5.4 | POLYGON (center and radius, inscribed or circumscribed) |
@@ -405,6 +405,19 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.6 | SLOT |
 
 Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
+
+Step 5.1 is implemented, with its tests deliberately not written yet (🟡). Syntax:
+
+```text
+POINT 10,20 @5,0          one POINT object per point, one undo step
+CIRCLE 0,0 25             center and radius (alias C)
+CIRCLE 0,0 D 50           center and diameter
+CIRCLE 2P -25,0 25,0      the two points are the ends of a diameter
+CIRCLE 3P 0,0 40,0 0,30   the circle through three points
+CIRCLE #12.end 10         a center given as a reference is shared, not copied
+```
+
+2P and 3P store only the new center and the radius, not the points typed. Circles are flattened in the render batch with a segment count that is a multiple of four, so the quadrant points are vertices. `CAD.Primitive.flattened(maxError:)` also handles arcs, for step 5.2. The demo has a Points and Circles group, and its Point and Circle mouse tools send POINT and CIRCLE.
 
 ### Phase 6. Selection, snapping and the first modify command
 

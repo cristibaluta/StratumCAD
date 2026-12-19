@@ -10,10 +10,10 @@
 import SwiftUI
 import StratumCAD
 
-/// The shapes that can be drawn with the mouse. The library only has LINE so far, so every shape is
-/// sent as one LINE command; a closed shape ends with `C`.
+/// The shapes that can be drawn with the mouse. Points and circles are sent as POINT and CIRCLE;
+/// the library has no RECTANG or POLYGON yet, so those are sent as one closed LINE command (`C`).
 enum DrawTool: String, CaseIterable, Identifiable {
-    case line, rectangle, polygon
+    case line, rectangle, polygon, point, circle
 
     var id: String {
         rawValue
@@ -24,6 +24,8 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .line: "Line"
         case .rectangle: "Rectangle"
         case .polygon: "Polygon"
+        case .point: "Point"
+        case .circle: "Circle"
         }
     }
 
@@ -32,6 +34,17 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case .line: "line.diagonal"
         case .rectangle: "rectangle"
         case .polygon: "hexagon"
+        case .point: "smallcircle.filled.circle"
+        case .circle: "circle"
+        }
+    }
+
+    /// How many clicks complete the shape. A line has no fixed number: it goes on until it is finished.
+    var clicksNeeded: Int {
+        switch self {
+        case .line: return 0
+        case .point: return 1
+        case .rectangle, .polygon, .circle: return 2
         }
     }
 
@@ -44,6 +57,9 @@ enum DrawTool: String, CaseIterable, Identifiable {
         case (.rectangle, _): "Click the opposite corner"
         case (.polygon, 0): "Click the center"
         case (.polygon, _): "Click a corner (sets size and rotation)"
+        case (.point, _): "Click the location of the point"
+        case (.circle, 0): "Click the center"
+        case (.circle, _): "Click a point on the circle (sets the radius)"
         }
     }
 }
@@ -109,6 +125,9 @@ final class Workspace: ObservableObject {
     let readout = CursorReadout()
     let previewChannel = PreviewChannel()
     static let snapStep = 5.0
+    /// Model units per pixel the circles are flattened for. The canvas shows about 0.2 mm per pixel
+    /// at the start, so this keeps circles round after zooming in a few times.
+    static let flattenPixelSize = 0.05
 
     private let builder = Demo()
     private var session = CADSession()
@@ -186,7 +205,7 @@ final class Workspace: ObservableObject {
     /// Redraws the document from a fresh snapshot.
     private func refresh() async {
         let snapshot = await session.snapshot()
-        let batch = snapshot.renderBatch(pixelSize: 1, origin: .zero)
+        let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize, origin: .zero)
         documentBatches = builder.gpuBatches(from: batch)
         canUndo = await session.canUndo
         canRedo = await session.canRedo
@@ -195,7 +214,7 @@ final class Workspace: ObservableObject {
         let document = DemoInfo.Block(title: "Document", rows: [
             .init("Revision", "\(snapshot.revision)"),
             .init("Points", "\(space.points.count)"),
-            .init("Lines", "\(space.entities.count)"),
+            .init("Objects", "\(space.entities.count)"),
             .init("Undo / Redo", "\(canUndo ? "yes" : "no") / \(canRedo ? "yes" : "no")")
         ])
         info = DemoInfo(blocks: demoBlocks + [document])
@@ -250,8 +269,8 @@ final class Workspace: ObservableObject {
         }
         pending.append(p)
 
-        // Rectangle and polygon are complete after two clicks; a line goes on until it is finished.
-        if tool != .line && pending.count == 2 {
+        // A point is complete after one click, the other shapes after two; a line goes on until it is finished.
+        if tool != .line && pending.count == tool.clicksNeeded {
             guard let command = shapeCommand(tool, pending) else {
                 pending.removeLast()
                 return
@@ -325,6 +344,20 @@ final class Workspace: ObservableObject {
                       center.y + radius * sin(start + Double(i) * step))
             }
             return Workspace.lineCommand(corners) + " C"
+        case .point:
+            guard points.count == 1 else {
+                return nil
+            }
+            return "POINT " + Demo.format(points[0])
+        case .circle:
+            guard points.count == 2 else {
+                return nil
+            }
+            let radius = points[0].distance(to: points[1])
+            guard radius > 0.001 else {
+                return nil
+            }
+            return "CIRCLE \(Demo.format(points[0])) \(Demo.format(radius))"
         }
     }
 
@@ -341,12 +374,12 @@ final class Workspace: ObservableObject {
             while previewDirty {
                 previewDirty = false
                 let token = generation
-                guard let tool, let cursor, !pending.isEmpty,
+                guard let tool, let cursor, !pending.isEmpty || tool == .point,
                       let command = shapeCommand(tool, pending + [cursor]) else {
                     previewBatches = []
                     continue
                 }
-                let result = await session.preview(command)
+                let result = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
                 guard token == generation else {
                     continue
                 }

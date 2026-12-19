@@ -11,8 +11,9 @@ extension CAD {
     ///   Colour, linetype and lineweight are already resolved from the layer ("by layer").
     /// - Standalone points (POINT objects) are not lines, so they are listed separately.
     ///
-    /// Only points and lines are drawn so far. Arcs and circles are flattened into short segments in
-    /// phase 5; until then their IDs are listed in `undrawn`, so nothing disappears silently.
+    /// Points, lines and circles are drawn. A circle is flattened into short segments, with the chord
+    /// error kept under about a quarter of a pixel at `pixelSize`. Arcs are flattened with step 5.2;
+    /// until then their IDs are listed in `undrawn`, so nothing disappears silently.
     public struct RenderBatch: Sendable, Equatable {
         public struct Run: Sendable, Equatable {
             public var entity: ID
@@ -83,6 +84,11 @@ extension CAD {
                 return SIMD2<Float>(Float(d.x), Float(d.y))
             }
 
+            // A quarter of a pixel; a batch made without a usable pixel size falls back to the document tolerance.
+            let chordError = (pixelSize > 0 && pixelSize.isFinite)
+                ? 0.25 * pixelSize
+                : document.header.tolerances.curve
+
             let space = document.modelSpace
             let ids = (entities.map { Array($0) } ?? Array(space.entities.keys)).sorted()
             for id in ids {
@@ -102,26 +108,40 @@ extension CAD {
                 }
 
                 let color = entity.color == .byLayer ? layer.color : entity.color
+                var polyline: [SIMD2<Double>] = []
+                var isClosed = false
                 switch shape {
                 case let .point(p):
                     points.append(PointMarker(entity: id, layer: entity.layer, color: color, position: local(p)))
+                    continue
                 case let .line(start, end):
-                    let first = UInt32(vertices.count)
-                    vertices.append(local(start))
-                    vertices.append(local(end))
-                    let from = indices.count
-                    indices.append(first)
-                    indices.append(first + 1)
-                    runs.append(Run(entity: id,
-                                    layer: entity.layer,
-                                    color: color,
-                                    linetype: entity.linetype ?? layer.linetype,
-                                    lineweight: entity.lineweight ?? layer.lineweight,
-                                    isConstruction: entity.isConstruction,
-                                    indexRange: from..<indices.count))
-                case .circle, .arc:
-                    undrawn.append(id)      // flattened in phase 5
+                    polyline = [start, end]
+                case .circle:
+                    let flat = shape.flattened(maxError: chordError)
+                    polyline = flat.points
+                    isClosed = flat.isClosed
+                case .arc:
+                    undrawn.append(id)      // flattened in step 5.2
+                    continue
                 }
+
+                let first = UInt32(vertices.count)
+                for p in polyline {
+                    vertices.append(local(p))
+                }
+                let from = indices.count
+                let segments = isClosed ? polyline.count : polyline.count - 1
+                for i in 0..<segments {
+                    indices.append(first + UInt32(i))
+                    indices.append(first + UInt32((i + 1) % polyline.count))
+                }
+                runs.append(Run(entity: id,
+                                layer: entity.layer,
+                                color: color,
+                                linetype: entity.linetype ?? layer.linetype,
+                                lineweight: entity.lineweight ?? layer.lineweight,
+                                isConstruction: entity.isConstruction,
+                                indexRange: from..<indices.count))
             }
         }
     }

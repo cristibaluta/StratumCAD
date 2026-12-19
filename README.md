@@ -10,20 +10,20 @@ Swift library for 2D geometry drawing and editing. See `specification.md`.
 | `CADModel` | IDs, document, tables, entities, constraints, parameters, operations, transactions, `DocumentStore` actor (undo, redo, snapshots, notices), `RenderBatch` for the canvas | 0.3, 1, 2.1 to 2.3, 4.4 |
 | `CADSolver` | `ConstraintSolver` protocol | S, 9 |
 | `CADJSON` | Native file reader and writer | 2.4 to 2.6 |
-| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE` | 3 onwards, 4.1 to 4.3 |
+| `CADCommands` | Command parser, `CADCommand` protocol and registry, `CADSession` (`execute`, `preview`, `save`, `load`, `spec(for:)`), transcripts, `LINE`, `POINT`, `CIRCLE` | 3 onwards, 4.1 to 4.3, 5.1 |
 | `StratumCAD` | Umbrella that re-exports all of the above | |
 
 The library uses only Swift, Foundation and stdlib `SIMD2<Double>` (no `import simd`), so it builds on Linux.
 
-Progress: Phase 0 (foundations) and Phase 1 (data model) are implemented with tests (✅). Phases 2 to 4 (changes, undo, JSON file, command language, `CADSession`, `LINE`, render batch) are implemented without tests (🟡). See `specification.md`.
+Progress: Phase 0 (foundations) and Phase 1 (data model) are implemented with tests (✅). Phases 2 to 4 (changes, undo, JSON file, command language, `CADSession`, `LINE`, render batch) and step 5.1 (`POINT`, `CIRCLE`, circles in the render batch) are implemented without tests (🟡). See `specification.md`.
 
 Run tests with `swift test`.
 
 ## Demo
 
-`StratumCADDemo` (macOS only) is a SwiftUI app with a Metal canvas that draws lines through `CADSession`. Open the package in Xcode and run the `StratumCADDemo` scheme, or use `swift run StratumCADDemo`.
+`StratumCADDemo` (macOS only) is a SwiftUI app with a Metal canvas that draws lines, points and circles through `CADSession`. Open the package in Xcode and run the `StratumCADDemo` scheme, or use `swift run StratumCADDemo`.
 
-- The sidebar lists LINE demos. Each one is a list of complete commands replayed on an empty document.
+- The sidebar lists LINE demos and, from step 5.1, POINT and CIRCLE demos (radius, diameter, 2P, 3P, shared centers). Each one is a list of complete commands replayed on an empty document.
 - The middle column shows the commands sent so far, with the message of any refused command, and has a command field (`L 0,0 @100,0`, `U`, `REDO`). Copy JSON and Save + Reload show the native file.
 - The canvas draws `snapshot.renderBatch(...)`. Turn on Draw lines to click points; the orange rubber band comes from `session.preview`, and Return, Close or a right-click sends one `LINE` command.
 - Drag pans, Shift + drag orbits, the scroll wheel zooms towards the cursor.
