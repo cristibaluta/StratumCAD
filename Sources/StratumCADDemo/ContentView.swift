@@ -137,6 +137,11 @@ struct ContentView: View {
                     demoButton("Edge Cases (Selection)") { DemoSelection().demoEdgeCases() }
                     demoButton("Crowded (Selection)") { DemoSelection().demoCrowded() }
                 }
+                Section("Snapping") {
+                    demoButton("Ends, Middles, Centers") { DemoSnapping().demoEndsMiddlesCenters() }
+                    demoButton("Snap Priority") { DemoSnapping().demoPriority() }
+                    demoButton("Tangent and Perpendicular") { DemoSnapping().demoTangentPerpendicular() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }
@@ -309,6 +314,27 @@ struct ContentView: View {
                 Button("Clear selection") { workspace.clearSelection() }
                     .disabled(workspace.selection.isEmpty)
             }
+            HStack(spacing: 8) {
+                Toggle(isOn: $workspace.snapping) {
+                    Label("Snap", systemImage: "dot.viewfinder")
+                }
+                .toggleStyle(.button)
+                .help("Hover to see the snap under the cursor, click to list it and use it as the point to draw from")
+                if workspace.snapping {
+                    Menu("Kinds") {
+                        ForEach(CAD.SnapKind.allCases, id: \.self) { kind in
+                            Toggle(Demo.snapName(kind), isOn: snapKindBinding(kind))
+                        }
+                    }
+                    .fixedSize()
+                    Button("Clear origin") { workspace.clearSnapOrigin() }
+                        .disabled(workspace.snapOrigin == nil)
+                }
+            }
+            if workspace.snapping {
+                Text("Hover: the snap marker | Click: list the snaps and draw from that point (tangent, perpendicular)")
+                    .font(.caption)
+            }
             if workspace.selecting {
                 Text(workspace.selectCorner == nil
                      ? "Click an object, or empty space to start a rectangle"
@@ -364,6 +390,17 @@ struct ContentView: View {
         .background(.ultraThinMaterial)
         .cornerRadius(6)
         .padding()
+    }
+
+    private func snapKindBinding(_ kind: CAD.SnapKind) -> Binding<Bool> {
+        Binding(get: { workspace.snapKinds.contains(kind) },
+                set: { isOn in
+                    if isOn {
+                        workspace.snapKinds.insert(kind)
+                    } else {
+                        workspace.snapKinds.remove(kind)
+                    }
+                })
     }
 
     private func historyRow(index: Int, entry: Workspace.HistoryEntry) -> some View {

@@ -172,9 +172,10 @@ final class Workspace: ObservableObject {
             if tool != oldValue {
                 cancelDrawing()
             }
-            if tool != nil && (picking || selecting) {
+            if tool != nil && (picking || selecting || snapping) {
                 picking = false
                 selecting = false
+                snapping = false
             }
         }
     }
@@ -187,6 +188,7 @@ final class Workspace: ObservableObject {
             if picking {
                 tool = nil
                 selecting = false
+                snapping = false
             }
             cancelDrawing()
             pickBlock = nil
@@ -206,6 +208,7 @@ final class Workspace: ObservableObject {
             if selecting {
                 tool = nil
                 picking = false
+                snapping = false
             }
             cancelDrawing()
             readout.pick = nil
@@ -214,6 +217,31 @@ final class Workspace: ObservableObject {
             }
         }
     }
+    /// The Snap tool: the mouse shows the snap under the cursor, with its marker (step 6.4). A click lists the
+    /// snaps and sets the point that tangent and perpendicular snaps are measured from.
+    @Published var snapping = false {
+        didSet {
+            guard snapping != oldValue else {
+                return
+            }
+            if snapping {
+                tool = nil
+                picking = false
+                selecting = false
+            }
+            cancelDrawing()
+            snapOrigin = nil
+            pickBlock = nil
+            readout.pick = nil
+            Task {
+                await refresh()
+            }
+        }
+    }
+    /// The running snaps that are on.
+    @Published var snapKinds = Set(CAD.SnapKind.allCases)
+    /// The point being drawn from: the last click of the Snap tool.
+    @Published private(set) var snapOrigin: SIMD2<Double>? = nil
     /// What the next result of the Select tool does to the selection.
     @Published var selectCombine = CAD.SelectionCombine.replace
     @Published private(set) var selection = CAD.Selection()
@@ -251,6 +279,7 @@ final class Workspace: ObservableObject {
     private var demoBlocks: [DemoInfo.Block] = []
     private var probes: [Demo.Probe] = []
     private var boxes: [Demo.SelectionBox] = []
+    private var snapProbes: [Demo.SnapProbe] = []
     /// What the last click of the Pick tool found; cleared by the next command.
     private var pickBlock: DemoInfo.Block? = nil
     private var pickGeneration = 0
@@ -287,6 +316,7 @@ final class Workspace: ObservableObject {
         demoBlocks = demo.info.blocks
         probes = demo.probes
         boxes = demo.boxes
+        snapProbes = demo.snaps
         pickBlock = nil
         selection = CAD.Selection()
         for command in demo.commands {
@@ -352,6 +382,9 @@ final class Workspace: ObservableObject {
         }
         if let boxBlock = await evaluateBoxes() {
             blocks.append(boxBlock)
+        }
+        if let snapBlock = await evaluateSnapProbes() {
+            blocks.append(snapBlock)
         }
         selection = selection.pruned(in: snapshot.document)
         if selection.isEmpty {
@@ -504,6 +537,132 @@ final class Workspace: ObservableObject {
         }
     }
 
+    /// Draws the snap queries of the demo: a ring of the snap distance, the marker of the snap found and a
+    /// line to it, and the origin of the tangent and perpendicular snaps. Adds to `overlayBatches`.
+    private func evaluateSnapProbes() async -> DemoInfo.Block? {
+        guard !snapProbes.isEmpty else {
+            return nil
+        }
+        var rows: [DemoInfo.Row] = []
+        var vertices: [RenderVertex] = []
+        for (index, probe) in snapProbes.enumerated() {
+            let found = await session.snapCandidates(at: probe.point,
+                                                     aperture: probe.aperture,
+                                                     pixelSize: probe.pixelSize,
+                                                     from: probe.from,
+                                                     kinds: probe.kinds ?? Set(CAD.SnapKind.allCases))
+            let label = "\(index + 1). \(probe.name)"
+            if let from = probe.from {
+                vertices += Demo.crossVertices(center: from, size: probe.radius * 0.5, color: Demo.pickColor)
+            }
+            guard let best = found.first else {
+                rows.append(DemoInfo.Row(label, "nothing within \(Demo.format(probe.radius)) mm"))
+                vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeMissColor)
+                continue
+            }
+            var value = Demo.snapName(best.kind)
+            if let reference = best.reference {
+                value += " " + reference
+            }
+            if found.count > 1 {
+                value += ", \(found.count) found"
+            }
+            rows.append(DemoInfo.Row(label, value))
+            vertices += Demo.ringVertices(center: probe.point, radius: probe.radius, color: Demo.probeHitColor)
+            vertices += Demo.segmentVertices(from: probe.point, to: best.point, color: Demo.probeHitColor)
+            vertices += Demo.snapMarkerVertices(kind: best.kind,
+                                                at: best.point,
+                                                size: probe.radius * 0.4,
+                                                color: Demo.snapColor)
+            if let from = probe.from, best.kind == .tangent || best.kind == .perpendicular {
+                vertices += Demo.segmentVertices(from: from, to: best.point, color: Demo.pickColor)
+            }
+        }
+        if let batch = builder.makeBatch(vertices) {
+            overlayBatches.append(batch)
+        }
+        return DemoInfo.Block(title: "Snaps", rows: rows)
+    }
+
+    /// The Snap tool under the mouse: the snap marker, a ring of the snap distance, and a line from the origin.
+    private func updateSnapHover() {
+        pickGeneration += 1
+        let token = pickGeneration
+        guard snapping, let cursor else {
+            previewBatches = []
+            readout.pick = nil
+            return
+        }
+        let pixelSize = viewPixelSize
+        let origin = snapOrigin
+        let kinds = snapKinds
+        Task {
+            let snapshot = await session.snapshot()
+            guard token == pickGeneration else {
+                return
+            }
+            let radius = CAD.defaultSnapAperture * pixelSize
+            let best = snapshot.snap(at: cursor, pixelSize: pixelSize, from: origin, kinds: kinds)
+            var vertices: [RenderVertex] = []
+            if let origin {
+                vertices += Demo.crossVertices(center: origin, size: radius * 0.5, color: Demo.pickColor)
+                vertices += Demo.segmentVertices(from: origin, to: best?.point ?? cursor, color: Demo.previewColor)
+            }
+            if let best {
+                vertices += Demo.ringVertices(center: cursor, radius: radius, color: Demo.probeHitColor)
+                vertices += Demo.snapMarkerVertices(kind: best.kind,
+                                                    at: best.point,
+                                                    size: radius * 0.4,
+                                                    color: Demo.snapColor)
+                var text = "Snap " + Demo.snapName(best.kind)
+                if let reference = best.reference {
+                    text += " " + reference
+                }
+                readout.pick = text
+            } else {
+                vertices += Demo.ringVertices(center: cursor, radius: radius, color: Demo.probeMissColor)
+                readout.pick = "Snap: nothing within \(Demo.format(CAD.defaultSnapAperture)) px"
+            }
+            if let batch = builder.makeBatch(vertices) {
+                previewBatches = [batch]
+            } else {
+                previewBatches = []
+            }
+        }
+    }
+
+    /// A click of the Snap tool: lists the snaps within reach, and makes the snap (or the click) the origin
+    /// of tangent and perpendicular snaps.
+    private func clickSnap(_ point: SIMD2<Double>) {
+        let pixelSize = viewPixelSize
+        let origin = snapOrigin
+        let kinds = snapKinds
+        Task {
+            let snapshot = await session.snapshot()
+            let found = snapshot.snapCandidates(at: point, pixelSize: pixelSize, from: origin, kinds: kinds)
+            var rows: [DemoInfo.Row] = [.init("At", Demo.format(point))]
+            if let origin {
+                rows.append(.init("From", Demo.format(origin)))
+            }
+            if let best = found.first {
+                rows.append(.init("Snap", Demo.snapName(best.kind)))
+                rows.append(.init("Point", Demo.format(best.point)))
+                rows.append(.init("Reference", best.reference ?? "none"))
+                rows.append(.init("Candidates", Workspace.shortened(found.map { Demo.snapName($0.kind) }.joined(separator: ", "))))
+                snapOrigin = best.point
+            } else {
+                rows.append(.init("Snap", "nothing within \(Demo.format(CAD.defaultSnapAperture)) px"))
+                snapOrigin = point
+            }
+            pickBlock = DemoInfo.Block(title: "Snap", rows: rows)
+            await refresh()
+        }
+    }
+
+    func clearSnapOrigin() {
+        snapOrigin = nil
+    }
+
     /// The Select tool under the mouse: the rectangle being made, with the objects it would select, or
     /// (before the first corner) the object a click would select.
     private func updateSelectHover() {
@@ -630,7 +789,9 @@ final class Workspace: ObservableObject {
     func hover(_ point: SIMD2<Double>?) {
         cursor = point.map(snapped)
         readout.point = cursor
-        if selecting {
+        if snapping {
+            updateSnapHover()
+        } else if selecting {
             updateSelectHover()
         } else if picking {
             updatePick()
@@ -640,6 +801,10 @@ final class Workspace: ObservableObject {
     }
 
     func click(_ point: SIMD2<Double>) {
+        if snapping {
+            clickSnap(point)
+            return
+        }
         if selecting {
             clickSelect(point)
             return

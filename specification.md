@@ -511,7 +511,7 @@ The shape is a centripetal Catmull-Rom spline: one cubic piece between each two 
 | 6.1 | Curve intersections: line-line, line-circle, circle-circle, arc cases | Tests pass for tangent, overlapping and near-miss cases |
 | 6.2 🟡 | Picking: nearest object to a point within a pixel distance given by the app | The correct object is picked in crowded test drawings |
 | 6.3 🟡 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
-| 6.4 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
+| 6.4 🟡 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
 | 6.5 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
 | 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
 
@@ -547,6 +547,23 @@ A window takes an object when all of it is inside the rectangle; an object lying
 `CAD.Selection` is a set of IDs that belongs to the app: it has no undo step and no revision. `apply` combines a result with the set (a pick that finds nothing does nothing unless replacing, so a missed click does not lose a selection by accident), and `pruned(in:)` drops IDs that no longer exist after an erase or an undo.
 
 The demo has a Selection group: each demo draws a drawing twice, with a window over one copy and a crossing box over the same part of the other, and lists the objects each box took (drawn in the colour of the box: blue for a window, green dashed for crossing). The Select toggle in the canvas panel does it live: click an object, or click empty space twice for a rectangle, with Replace, Add, Remove and Toggle for combining; selected objects are drawn in light blue.
+
+Step 6.4 is implemented, with its tests deliberately not written yet (🟡). It is a query on a snapshot and never changes the document:
+
+```swift
+let snap = await session.snap(at: cursor, aperture: 10, pixelSize: 0.2)                   // CAD.SnapResult?
+let snap = await session.snap(at: cursor, pixelSize: 0.2, from: lastPoint, kinds: [.endpoint, .tangent])
+snap?.kind        // .endpoint, .midpoint, .center, .intersection, .tangent, .perpendicular or .nearest
+snap?.reference   // "#12.end", "#12.mid", "#12.center" (or "#12" for a POINT object); nil for the other kinds
+```
+
+The kinds are `CAD.SnapKind`, in priority order: endpoint, midpoint, center, intersection, tangent, perpendicular, nearest. The kind is the marker type the app draws (a square, a triangle, a circle, an X, a circle on a line, a right angle, an hourglass). `aperture` is the snap distance in screen pixels (default `CAD.defaultSnapAperture`, 10) and `pixelSize` the model units per pixel, as for picking. `snapCandidates` lists every snap within reach, best first; `kinds` limits the search to the running snaps the user has on; the same queries exist on `CAD.Snapshot` and, in model units, on `CAD.Document`.
+
+A `CAD.SnapResult` has the kind, the point, the distance in model units, the object (`entity`, and `otherEntity` for an intersection), the `pointID` of the existing model point the snap is on (an end or a center), and the `reference` above. Passing the reference or the point ID to a command is how a snap becomes a connection: the command shares the point instead of copying it (command text with these references is step 6.5).
+
+Rules: when several snaps are within reach, the first kind in the priority order wins, even when a later kind is nearer; within a kind, the nearer one, then the one with the highest ID. The same kind at the same place (two lines that meet at a corner) is one snap. Endpoints are the ends of lines, arcs and open splines, and the position of a POINT object; midpoints are the middle of lines and arcs and the halfway parameter of splines (`#n.mid`); centers are those of circles and arcs, found even when the arc itself is out of reach. Intersections come from the curve intersections of step 6.1, so intersections with a spline are not covered yet, and POINT objects do not make intersections. Tangent and perpendicular snaps need `from`, the point the user is drawing from: a tangent snap is where a line from there touches a circle or arc (two points, one when `from` is on the curve, none when it is inside), and a perpendicular snap is the foot of a perpendicular on a line (only when it falls on the segment) or on a circle or arc (the two points on the line through the center, for an arc only where the arc is). Splines give endpoints, midpoints and nearest points. Nearest is the closest point on any curve. The same objects are left out as in picking.
+
+The demo has a Snapping group: each demo draws shapes with ordinary commands, lists cursor positions (some with a point to draw from, some with limited kinds) and shows the library's answer for each one: a ring around the cursor, the marker of the snap that was found and its reference in the panel. The Snap toggle in the canvas panel does the same live, with a menu of the running snaps; a click lists the snaps in reach and sets the point that tangent and perpendicular snaps are measured from.
 
 ### Phase 7. Modify commands
 

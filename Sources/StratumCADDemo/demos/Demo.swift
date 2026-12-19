@@ -25,6 +25,25 @@ class Demo {
         var probes: [Probe] = []
         /// Selection rectangles to apply once the commands have run (step 6.3). Asked again after every change.
         var boxes: [SelectionBox] = []
+        /// Snap queries to run once the commands have run (step 6.4). Asked again after every change.
+        var snaps: [SnapProbe] = []
+    }
+
+    /// One snap query that a demo asks the library, and the canvas draws: a ring of the snap distance
+    /// around the point, the marker of the snap found, and a line from the point being drawn from.
+    struct SnapProbe {
+        let name: String
+        let point: SIMD2<Double>
+        /// The point being drawn from, for tangent and perpendicular snaps.
+        var from: SIMD2<Double>? = nil
+        /// The running snaps that are on; nil is all of them.
+        var kinds: Set<CAD.SnapKind>? = nil
+        var aperture: Double = CAD.defaultSnapAperture
+        var pixelSize: Double = 0.25
+
+        var radius: Double {
+            aperture * pixelSize
+        }
     }
 
     /// One selection rectangle that a demo asks the library about. Dragging from left to right makes a
@@ -119,6 +138,8 @@ class Demo {
         return out
     }
 
+    /// The marker of a snap.
+    static let snapColor = SIMD4<Float>(0.3, 1.0, 0.3, 1.0)
     /// The colour of the selected objects in the Select tool.
     static let selectedColor = SIMD4<Float>(0.4, 0.7, 1.0, 1.0)
     /// The outline of a window (fully inside) and of a crossing (touching) selection.
@@ -143,6 +164,46 @@ class Demo {
             out.append(RenderVertex(position: SIMD3(Float(end.x), Float(end.y), 0), color: color, dist: length))
         }
         return out
+    }
+
+    static func snapName(_ kind: CAD.SnapKind) -> String {
+        switch kind {
+        case .endpoint: return "endpoint"
+        case .midpoint: return "midpoint"
+        case .center: return "center"
+        case .intersection: return "intersection"
+        case .tangent: return "tangent"
+        case .perpendicular: return "perpendicular"
+        case .nearest: return "nearest"
+        }
+    }
+
+    /// The marker of a snap kind, `size` being its half width: a square for an endpoint, a triangle for a
+    /// midpoint, a circle for a center, an X for an intersection, a circle on a line for a tangent, a right
+    /// angle for a perpendicular and an hourglass for the nearest point.
+    static func snapMarkerVertices(kind: CAD.SnapKind,
+                                   at c: SIMD2<Double>,
+                                   size s: Double,
+                                   color: SIMD4<Float>) -> [RenderVertex] {
+        func seg(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double) -> [RenderVertex] {
+            segmentVertices(from: c + SIMD2(ax, ay), to: c + SIMD2(bx, by), color: color)
+        }
+        switch kind {
+        case .endpoint:
+            return seg(-s, -s, s, -s) + seg(s, -s, s, s) + seg(s, s, -s, s) + seg(-s, s, -s, -s)
+        case .midpoint:
+            return seg(-s, -s, s, -s) + seg(s, -s, 0, s) + seg(0, s, -s, -s)
+        case .center:
+            return ringVertices(center: c, radius: s, color: color, segments: 16)
+        case .intersection:
+            return seg(-s, -s, s, s) + seg(-s, s, s, -s)
+        case .tangent:
+            return ringVertices(center: c, radius: s * 0.8, color: color, segments: 16) + seg(-s, -s, s, -s)
+        case .perpendicular:
+            return seg(-s, -s, -s, s) + seg(-s, -s, s, -s) + seg(-s, 0, 0, 0) + seg(0, 0, 0, -s)
+        case .nearest:
+            return seg(-s, s, s, s) + seg(s, s, -s, -s) + seg(-s, -s, s, -s) + seg(s, -s, -s, s)
+        }
     }
 
     /// A segment from `a` to `b`, as a line list.
