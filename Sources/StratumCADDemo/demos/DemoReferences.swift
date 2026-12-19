@@ -100,4 +100,32 @@ class DemoReferences: Demo {
             "ERASE #4 #4"
         ], shows: "a bad reference is refused with a message that points at it; nothing is erased when one of the references is wrong; naming an object twice erases it once")
     }
+
+    /// Points that other objects use stay; a point goes with the last object that uses it.
+    func demoSharedPoints() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",             // points #2 and #3, line #4
+            "CIRCLE #4.end 15",          // circle #5, centered on the point #3
+            "SPLINE #4.start 20,30 40,20", // fit points #2, #6, #7, spline #8
+            "POINT #4.end",              // point object #9 on #3
+            "ERASE #4",
+            "ERASE #5",
+            "ERASE #9",
+            "ERASE #8"
+        ], shows: "ERASE #4 keeps both ends (the spline uses #2, the circle and the point object use #3); ERASE #5 keeps #3 for the point object; ERASE #9 frees #3; ERASE #8 takes the spline and its fit points: the document ends with no points")
+    }
+
+    /// The same drawing, with the erases undone: every object and every shared point is back.
+    func demoSharedPointsUndo() -> Demo.DemoResult {
+        result([
+            "LINE 0,0 60,0",
+            "CIRCLE #4.end 15",
+            "SPLINE #4.start 20,30 40,20",
+            "POINT #4.end",
+            "ERASE #4 #5 #8 #9",
+            "U",
+            "REDO",
+            "U"
+        ], shows: "one ERASE takes all four objects and every point; U brings back the objects and their points, REDO erases them again, the last U restores the drawing")
+    }
 }

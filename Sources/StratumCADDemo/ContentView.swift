@@ -146,6 +146,8 @@ struct ContentView: View {
                     demoButton("Clicks Become References") { DemoReferences().demoClicks() }
                     demoButton("Erase") { DemoReferences().demoErase() }
                     demoButton("Erase a Segment") { DemoReferences().demoEraseSegment() }
+                    demoButton("Shared Points (Erase)") { DemoReferences().demoSharedPoints() }
+                    demoButton("Erase Everything, Undo") { DemoReferences().demoSharedPointsUndo() }
                     demoButton("Undo and Redo (Erase)") { DemoReferences().demoUndoRedo() }
                     demoButton("Bad References") { DemoReferences().demoBadReferences() }
                 }

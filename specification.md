@@ -513,7 +513,7 @@ The shape is a centripetal Catmull-Rom spline: one cubic piece between each two 
 | 6.3 🟡 | Selection sets: pick, window (fully inside), crossing (touching), add and remove | Window and crossing give different, correct results |
 | 6.4 🟡 | Snap engine: endpoint, midpoint, center, intersection, perpendicular, tangent, nearest, with priority | A hover query returns the right snap and marker type |
 | 6.5 🟡 | Object and point references in command text (`#12`, `#12.end`, `#12.mid`), and the queries the app uses to turn a click into one | `ERASE #12 #15` runs, and a `snap(at:)` result can be used in a command |
-| 6.6 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
+| 6.6 🟡 | ERASE | Erased objects are gone, shared points still used elsewhere stay, undo restores all |
 
 Step 6.2 is implemented, with its tests deliberately not written yet (🟡). It is a query on a snapshot and never changes the document:
 
@@ -589,6 +589,8 @@ ERASE #12                 a segment of a polyline or slot takes the whole path
 `ERASE` takes whole objects by reference. A point of an object (`#12.end`), a bare point, and an ID that is not an object are refused, pointing at the token, and when any reference is wrong nothing is erased. A path is one object: naming its path record, or any one of its segments, removes the path record and all of its segments. `RECTANG` and `POLYGON` make no path record, so each of their lines is its own object. Points that no remaining object uses go with the objects that used them (a circle's center, the loose end of a line); a point that a remaining object still uses stays, so erasing one of two lines that meet leaves the corner on the other. Constraints and dimensions that refer to anything removed are removed too. An object on a locked layer is not erased. Naming an object twice erases it once. One command is one undo step, and undo restores the objects, their points, paths and constraints. The ERASE rules of step 6.6 are in place; step 6.6 remains to be checked with its tests.
 
 The demo has a References group. In Clicks Become References each demo click is turned into text by the library and used in a command that is previewed, not run: new geometry in orange, objects that ERASE would remove in red, and the text and the command in the panel. The other demos run `ERASE` (shared points, a rectangle side against a whole slot, undo and redo, and refused references). The Snap tool in the canvas panel now also lists the command text of a click.
+
+Step 6.6 is implemented, with its tests deliberately not written yet (🟡). `ERASE` was made in step 6.5, whose done-when needs it; its syntax and rules are described there. This step checks them against shared points and undo with a demo: a point that a remaining object still uses stays, however many of the objects that used it are erased one by one, and goes with the last one; a polyline or slot goes whole; the constraints that refer to erased objects or points go too (nothing makes constraints before phase 9, so that rule has no demo yet); and one `ERASE`, however many objects it names, is one undo step that restores the objects, their points, paths and constraints. The demo has Shared Points (Erase), where lines, circles, a spline and a POINT object share points and are erased one at a time, and Erase Everything, Undo.
 
 ### Phase 7. Modify commands
 
