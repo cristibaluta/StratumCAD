@@ -61,7 +61,7 @@ struct ChamferCommand: CADCommand {
         let first = try cursor.length("distance")
         var second = first
         var secondToken = firstToken
-        if let next = cursor.peek(), case .number = next.value {
+        if let next = cursor.peek(), cursor.nextIsNumeric {
             secondToken = next.token
             second = try cursor.length("second distance")
         }

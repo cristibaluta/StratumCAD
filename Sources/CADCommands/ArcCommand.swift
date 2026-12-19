@@ -159,7 +159,7 @@ struct ArcCommand: CADCommand {
         let center = try cursor.point("center point", base: nil, in: document)
 
         // A number after the center is a radius; anything else is the start point.
-        if let next = cursor.peek(), case .number = next.value {
+        if cursor.nextIsNumeric {
             return try centerRadiusAngles(center: center, cursor: &cursor, document: document)
         }
         let start = try cursor.point("start point", base: center.position, in: document)

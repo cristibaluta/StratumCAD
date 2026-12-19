@@ -101,8 +101,13 @@ public struct ParsedCommand: Sendable, Equatable {
 /// Tokens are separated by spaces. Points are `100,200`, `@50,30` or `@100<45` (no spaces inside).
 /// Numbers use a decimal point and may carry a unit (`1.5in`, `25mm`). References are `#12` or `#12.end`.
 /// An expression with spaces goes in parentheses. A bad token is reported with its position.
+///
+/// With `parameters`, the parts of a point and of an angle may be parameter names or expressions
+/// (`@width,height/2`, `@100<ang`). They are evaluated here, so the command gets millimetres and degrees.
 public enum CommandParser {
-    public static func parse(_ input: String, defaultUnit: CAD.LengthUnit = .millimetre) throws -> ParsedCommand {
+    public static func parse(_ input: String,
+                             defaultUnit: CAD.LengthUnit = .millimetre,
+                             parameters: CAD.GlobalParameters? = nil) throws -> ParsedCommand {
         let tokens = try tokenize(input)
         guard let first = tokens.first else {
             throw CommandError("empty command", range: 0..<0)
@@ -112,7 +117,7 @@ public enum CommandParser {
         }
         var args: [ParsedArgument] = []
         for t in tokens.dropFirst() {
-            args.append(ParsedArgument(value: try classify(t, defaultUnit: defaultUnit), token: t))
+            args.append(ParsedArgument(value: try classify(t, defaultUnit: defaultUnit, parameters: parameters), token: t))
         }
         return ParsedCommand(input: input, name: first, arguments: args)
     }
@@ -178,7 +183,9 @@ public enum CommandParser {
 
     // MARK: one token
 
-    static func classify(_ t: CommandToken, defaultUnit: CAD.LengthUnit) throws -> CommandArgument {
+    static func classify(_ t: CommandToken,
+                         defaultUnit: CAD.LengthUnit,
+                         parameters: CAD.GlobalParameters? = nil) throws -> CommandArgument {
         let s = t.text
         func fail(_ m: String) -> CommandError {
             CommandError(m, range: t.range)
@@ -201,7 +208,11 @@ public enum CommandParser {
             return .reference(try parseReference(s, fail))
         }
         if s.hasPrefix("@") {
-            return .point(try parsePoint(String(s.dropFirst()), relative: true, defaultUnit: defaultUnit, fail))
+            return .point(try parsePoint(String(s.dropFirst()),
+                                         relative: true,
+                                         defaultUnit: defaultUnit,
+                                         parameters: parameters,
+                                         fail))
         }
         guard let first = s.first else {
             throw fail("empty token")
@@ -216,9 +227,16 @@ public enum CommandParser {
         let startsNumeric = ("0"..."9").contains(first) || first == "-" || first == "+" || first == "."
         if startsNumeric {
             if s.contains("<") || s.contains(",") {
-                return .point(try parsePoint(s, relative: false, defaultUnit: defaultUnit, fail))
+                return .point(try parsePoint(s,
+                                             relative: false,
+                                             defaultUnit: defaultUnit,
+                                             parameters: parameters,
+                                             fail))
             }
             guard let n = parseNumber(s) else {
+                if parameters != nil, looksLikeExpression(s) {
+                    return .expression(s)
+                }
                 throw fail("\"\(s)\" is not a number; use a decimal point (1.5), and a unit as 1.5in or 25mm")
             }
             return .number(n.value, unit: n.unit)
@@ -231,6 +249,14 @@ public enum CommandParser {
         }
         if nameChars, first.isASCII, first.isLetter || first == "_" {
             return .expression(s)
+        }
+        // A point written with parameters: `width,height` or `width<45`.
+        if parameters != nil, first.isASCII, first.isLetter || first == "_", s.contains(",") || s.contains("<") {
+            return .point(try parsePoint(s,
+                                         relative: false,
+                                         defaultUnit: defaultUnit,
+                                         parameters: parameters,
+                                         fail))
         }
         throw fail("unrecognised token \"\(s)\"")
     }
@@ -250,15 +276,54 @@ public enum CommandParser {
         return Reference(id: id, part: part)
     }
 
+    /// Text that is not a plain number but may be an expression: `2*width`, `-margin`, `5mm+2mm`.
+    static func looksLikeExpression(_ s: String) -> Bool {
+        s.dropFirst().contains { c in
+            c.isASCII && (c.isLetter || c == "_" || "*/^+-".contains(c))
+        }
+    }
+
     private static func parsePoint(_ s: String,
                                    relative: Bool,
                                    defaultUnit: CAD.LengthUnit,
+                                   parameters: CAD.GlobalParameters?,
                                    _ fail: (String) -> CommandError) throws -> PointInput {
+        func evaluate(_ text: Substring, _ parameters: CAD.GlobalParameters) throws -> CAD.Quantity {
+            do {
+                return try parameters.evaluate(String(text))
+            } catch let e as CAD.ExpressionError {
+                throw fail(e.message)
+            }
+        }
         func millimetres(_ text: Substring, _ what: String) throws -> Double {
-            guard let n = parseNumber(String(text)) else {
+            if let n = parseNumber(String(text)) {
+                return n.value * (n.unit ?? defaultUnit).millimetresPerUnit
+            }
+            guard let parameters else {
                 throw fail("\"\(text)\" is not a number in the \(what)")
             }
-            return n.value * (n.unit ?? defaultUnit).millimetresPerUnit
+            let q = try evaluate(text, parameters)
+            switch q.kind {
+            case .length: return q.value
+            case .scalar: return q.value * defaultUnit.millimetresPerUnit
+            case .angle: throw fail("\"\(text)\" is an angle, but the \(what) is a length")
+            }
+        }
+        func degrees(_ text: Substring) throws -> Double {
+            if let n = parseNumber(String(text)) {
+                guard n.unit == nil else {
+                    throw fail("\"\(text)\" is not an angle in degrees")
+                }
+                return n.value
+            }
+            guard let parameters else {
+                throw fail("\"\(text)\" is not an angle in degrees")
+            }
+            let q = try evaluate(text, parameters)
+            guard q.kind != .length else {
+                throw fail("\"\(text)\" is a length, but the angle is in degrees")
+            }
+            return q.value
         }
         if s.contains("<") {
             let parts = s.split(separator: "<", omittingEmptySubsequences: false)
@@ -266,10 +331,8 @@ public enum CommandParser {
                 throw fail("a polar point is distance<angle, for example @100<45")
             }
             let distance = try millimetres(parts[0], "distance")
-            guard let angle = parseNumber(String(parts[1])), angle.unit == nil else {
-                throw fail("\"\(parts[1])\" is not an angle in degrees")
-            }
-            return .polar(distance: distance, degrees: angle.value, relative: relative)
+            let angle = try degrees(parts[1])
+            return .polar(distance: distance, degrees: angle, relative: relative)
         }
         let parts = s.split(separator: ",", omittingEmptySubsequences: false)
         guard parts.count == 2 else {

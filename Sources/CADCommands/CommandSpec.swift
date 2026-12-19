@@ -76,18 +76,22 @@ public struct CommandOutput: Sendable {
     }
 }
 
-/// What a command sees: its parsed text and the default unit of the document.
+/// What a command sees: its parsed text, the default unit of the document and the global parameters.
 public struct Invocation: Sendable {
     public let parsed: ParsedCommand
     public let defaultUnit: CAD.LengthUnit
+    public let parameters: CAD.GlobalParameters
 
-    public init(parsed: ParsedCommand, defaultUnit: CAD.LengthUnit) {
+    public init(parsed: ParsedCommand,
+                defaultUnit: CAD.LengthUnit,
+                parameters: CAD.GlobalParameters = CAD.GlobalParameters()) {
         self.parsed = parsed
         self.defaultUnit = defaultUnit
+        self.parameters = parameters
     }
 
     public func cursor() -> ArgumentCursor {
-        ArgumentCursor(parsed, defaultUnit: defaultUnit)
+        ArgumentCursor(parsed, defaultUnit: defaultUnit, parameters: parameters)
     }
 }
 

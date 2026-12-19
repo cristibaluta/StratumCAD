@@ -164,6 +164,15 @@ Constraints are stored in the model, not in the entities, and refer to IDs.
 - **Dimensions:** distance, horizontal, vertical, angle, radius, diameter. Each is driving (controls geometry) or driven (reports it), and stores where its label sits.
 - **Parameters:** named values with units and expressions, such as `stock_w = 300 mm` and `pocket_w = stock_w - 2 * margin`. Cycles are rejected.
 
+#### Global parameters
+
+Besides the parameters stored in a document, the session holds a list of **global parameters** that belong to the user and are used by every command line. This is infrastructure only: there is no parameter table in the app yet.
+
+- **API:** `CADSession.setParameter(_:)`, `removeParameter(named:)`, `setParameters(_:)`, `globalParameters`, `evaluate(_:)`, `saveParameters()` and `loadParameters(json:)`. The model type is `CAD.GlobalParameters`. A change that would leave the list invalid (bad name, expression that does not evaluate, wrong kind of value for the unit, a cycle, removing a parameter that another one uses) throws and changes nothing. Parameters are not part of the document, not undone and make no revision.
+- **Expressions:** numbers with an optional unit (`mm`, `in`, `deg`, `rad`), parameter names, `pi`, `+ - * / ^` and parentheses. Values are lengths (kept in mm), angles (kept in degrees) or plain numbers. Adding needs the same kind on both sides (`margin + 5mm`, not `margin + 5`); a length times a length is refused. A plain number in a parameter takes the unit of the parameter.
+- **Command line:** wherever a command takes a length, angle, number or integer, a parameter name or an expression may be typed instead: `CIRCLE 0,0 pocket_w/2`, `ARC C 0,0 50 0 tilt`, `POLYGON sides 0,0 I 50`. The parts of a point may be expressions too: `LINE 0,0 @stock_w,margin*2`, `@margin<tilt`. Expressions with spaces go in parentheses: `(pocket_w / 4 + 5mm)`. A command option such as `C` or `D` wins over a parameter with the same name. The command uses the value at the moment it runs; the drawing keeps no link to the parameter.
+- **File:** a separate JSON file, `{"format": "StratumCAD.parameters", "schemaVersion": 1, "parameters": [{"name", "unit", "expression"}]}`, written and read by `CAD.JSON.encode(_:)` and `CAD.JSON.decodeParameters(_:)`. A file from a newer schema is refused; a file that breaks the rules is refused as a whole.
+
 Imported geometry starts with no constraints. Constraints and parameters are written to DXF only as optional extra data that other programs ignore, and are not exported to DWG in version 1.
 
 ## Native file (JSON)

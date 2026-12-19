@@ -99,7 +99,7 @@ struct PolygonCommand: CADCommand {
         var givenCorner: ResolvedPoint? = nil
 
         let radiusToken = cursor.peek()?.token
-        if let next = cursor.peek(), case .number = next.value {
+        if cursor.nextIsNumeric {
             // A typed radius sets no rotation: one side is horizontal at the bottom.
             let radius = try cursor.length("radius")
             guard radius > join else {

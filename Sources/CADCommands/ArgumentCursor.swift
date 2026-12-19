@@ -6,11 +6,16 @@ public struct ArgumentCursor {
     private var index = 0
     public let defaultUnit: CAD.LengthUnit
     public let command: ParsedCommand
+    /// The global parameters that a name or an expression in the command can use.
+    public let parameters: CAD.GlobalParameters
 
-    init(_ command: ParsedCommand, defaultUnit: CAD.LengthUnit) {
+    init(_ command: ParsedCommand,
+         defaultUnit: CAD.LengthUnit,
+         parameters: CAD.GlobalParameters = CAD.GlobalParameters()) {
         self.command = command
         self.arguments = command.arguments
         self.defaultUnit = defaultUnit
+        self.parameters = parameters
     }
 
     public var isAtEnd: Bool {
@@ -61,18 +66,49 @@ public struct ArgumentCursor {
         return match
     }
 
-    /// A length, converted to millimetres.
+    /// True when the next argument is a number, a parameter name or an expression, so a command can
+    /// tell a value from a point.
+    public var nextIsNumeric: Bool {
+        guard let a = peek() else {
+            return false
+        }
+        switch a.value {
+        case .number, .expression: return true
+        case .word(let w): return parameters.isKnownName(w)
+        default: return false
+        }
+    }
+
+    /// A length, converted to millimetres. A parameter or expression may be given instead of a number:
+    /// a length keeps its value, a plain number takes the default unit, an angle is refused.
     public mutating func length(_ what: String) throws -> Double {
+        if let found = try takeParameterValue() {
+            switch found.quantity.kind {
+            case .length: return found.quantity.value
+            case .scalar: return found.quantity.value * defaultUnit.millimetresPerUnit
+            case .angle: throw error("\(what) is a length, but \"\(found.token.text)\" is an angle", at: found.token)
+            }
+        }
         let (value, unit, _) = try numeric(what)
         return value * (unit ?? defaultUnit).millimetresPerUnit
     }
 
+    /// A plain number. A parameter or expression must give a plain number too, not a length or an angle.
     public mutating func number(_ what: String) throws -> Double {
-        try numeric(what).value
+        if let found = try takeParameterValue() {
+            return try plainNumber(found, what)
+        }
+        return try numeric(what).value
     }
 
-    /// An angle in degrees.
+    /// An angle in degrees. A parameter or expression may be an angle or a plain number (in degrees).
     public mutating func angleDegrees(_ what: String) throws -> Double {
+        if let found = try takeParameterValue() {
+            guard found.quantity.kind != .length else {
+                throw error("\(what) is an angle, but \"\(found.token.text)\" is a length", at: found.token)
+            }
+            return found.quantity.value
+        }
         let (value, unit, token) = try numeric(what)
         guard unit == nil else {
             throw error("\(what) is an angle and takes no length unit", at: token)
@@ -81,6 +117,13 @@ public struct ArgumentCursor {
     }
 
     public mutating func integer(_ what: String) throws -> Int {
+        if let found = try takeParameterValue() {
+            let value = try plainNumber(found, what)
+            guard value == value.rounded(), abs(value) < 1e9 else {
+                throw error("\(what) must be a whole number", at: found.token)
+            }
+            return Int(value)
+        }
         let (value, unit, token) = try numeric(what)
         guard unit == nil, value == value.rounded(), abs(value) < 1e9 else {
             throw error("\(what) must be a whole number", at: token)
@@ -125,6 +168,40 @@ public struct ArgumentCursor {
         }
     }
 
+    /// The next argument when it is an expression or the name of a parameter, evaluated and consumed.
+    /// Nil, with nothing consumed, for anything else, so the number reader can take over.
+    private mutating func takeParameterValue() throws -> (quantity: CAD.Quantity, token: CommandToken)? {
+        guard let a = peek() else {
+            return nil
+        }
+        let text: String
+        switch a.value {
+        case .expression(let s):
+            text = s
+        case .word(let w):
+            guard parameters.isKnownName(w) else {
+                return nil
+            }
+            text = w
+        default:
+            return nil
+        }
+        index += 1
+        do {
+            return (try parameters.evaluate(text), a.token)
+        } catch let e as CAD.ExpressionError {
+            throw error(e.message, at: a.token)
+        }
+    }
+
+    private func plainNumber(_ found: (quantity: CAD.Quantity, token: CommandToken), _ what: String) throws -> Double {
+        guard found.quantity.kind == .scalar else {
+            let kind = found.quantity.kind == .length ? "a length" : "an angle"
+            throw error("\(what) is a plain number, but \"\(found.token.text)\" is \(kind)", at: found.token)
+        }
+        return found.quantity.value
+    }
+
     private mutating func numeric(_ what: String) throws -> (value: Double, unit: CAD.LengthUnit?, token: CommandToken) {
         guard let a = take() else {
             throw error("missing \(what)")
@@ -132,9 +209,6 @@ public struct ArgumentCursor {
         switch a.value {
         case let .number(v, unit):
             return (v, unit, a.token)
-        case .expression:
-            throw error("expressions such as \"\(a.token.text)\" are evaluated from step 9.4; type a number for now",
-                        at: a.token)
         default:
             throw error("expected \(what) as a number, found \"\(a.token.text)\"", at: a.token)
         }

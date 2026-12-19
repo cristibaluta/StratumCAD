@@ -7,6 +7,7 @@ extension CAD {
             case danglingReference
             case invalidCurve, invalidPath, invalidConstraint, invalidValue
             case invalidID, duplicateID
+            case invalidExpression, parameterCycle, parameterInUse
         }
 
         public var code: Code

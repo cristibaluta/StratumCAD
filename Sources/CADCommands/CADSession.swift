@@ -62,10 +62,15 @@ public struct PreviewResult: Sendable {
 public actor CADSession {
     private let store: CAD.DocumentStore
     public nonisolated let registry: CommandRegistry
+    private var parameters: CAD.GlobalParameters
 
-    public init(document: CAD.Document = CAD.Document(), registry: CommandRegistry = .standard) {
+    /// `parameters` are the global parameters (see `CAD.GlobalParameters`) that commands can use.
+    public init(document: CAD.Document = CAD.Document(),
+                registry: CommandRegistry = .standard,
+                parameters: CAD.GlobalParameters = CAD.GlobalParameters()) {
         self.store = CAD.DocumentStore(document: document)
         self.registry = registry
+        self.parameters = parameters
     }
 
     // MARK: reading
@@ -107,10 +112,11 @@ public actor CADSession {
     /// Bad input returns a message that points at the faulty token.
     @discardableResult
     public func execute(_ input: String) async -> CommandResult {
+        let parameters = self.parameters
         let units = await store.snapshot().document.header.units
         let prepared: (command: any CADCommand, invocation: Invocation)
         do {
-            prepared = try prepare(input, units: units)
+            prepared = try prepare(input, units: units, parameters: parameters)
         } catch {
             return await failed(error)
         }
@@ -198,6 +204,56 @@ public actor CADSession {
         try await store.load(document)
     }
 
+    // MARK: global parameters
+    //
+    // Named values for the command line (`CIRCLE 0,0 pocket_w/2`). They belong to the session, not to the
+    // document: they are not part of the document file, are not undone and make no revision. A command
+    // reads their values when it runs, and nothing in the drawing remembers them.
+
+    /// The global parameters now in force.
+    public var globalParameters: CAD.GlobalParameters {
+        parameters
+    }
+
+    /// Adds a parameter, or replaces the one with the same name. Throws, and changes nothing, when the
+    /// name or expression is invalid, the expression gives the wrong kind of value for the unit, or
+    /// parameters would depend on each other in a circle.
+    public func setParameter(_ parameter: CAD.Parameter) throws {
+        var updated = parameters
+        try updated.set(parameter)
+        parameters = updated
+    }
+
+    /// Removes a parameter. Throws when it does not exist or when other parameters use it.
+    @discardableResult
+    public func removeParameter(named name: String) throws -> CAD.Parameter {
+        var updated = parameters
+        let removed = try updated.remove(named: name)
+        parameters = updated
+        return removed
+    }
+
+    /// Replaces all global parameters.
+    public func setParameters(_ parameters: CAD.GlobalParameters) {
+        self.parameters = parameters
+    }
+
+    /// The value of an expression such as `pocket_w / 2`, in millimetres or degrees.
+    public func evaluate(_ expression: String) throws -> CAD.Quantity {
+        try parameters.evaluate(expression)
+    }
+
+    /// The global parameters as the text of the parameters file. The same parameters always give the same text.
+    public func saveParameters() -> String {
+        CAD.JSON.encode(parameters)
+    }
+
+    /// Replaces the global parameters with those of a parameters file. A file that cannot be read, or
+    /// that breaks the rules, leaves the current parameters unchanged.
+    public func loadParameters(json: String) throws {
+        parameters = try CAD.JSON.decodeParameters(json)
+    }
+
     // MARK: preview
 
     /// The shapes the command would make, without changing the document: no revision, no undo step.
@@ -207,9 +263,10 @@ public actor CADSession {
     public func preview(_ input: String,
                         pixelSize: Double = 1,
                         origin: SIMD2<Double> = .zero) async -> PreviewResult {
+        let parameters = self.parameters
         let units = await store.snapshot().document.header.units
         do {
-            let prepared = try prepare(input, units: units)
+            let prepared = try prepare(input, units: units, parameters: parameters)
             guard prepared.command.action == .edit else {
                 throw CommandError("UNDO and REDO cannot be previewed", range: prepared.invocation.parsed.name.range)
             }
@@ -251,13 +308,15 @@ public actor CADSession {
 
     // MARK: helpers
 
-    private nonisolated func prepare(_ input: String, units: CAD.LengthUnit) throws
+    private nonisolated func prepare(_ input: String,
+                                     units: CAD.LengthUnit,
+                                     parameters: CAD.GlobalParameters) throws
         -> (command: any CADCommand, invocation: Invocation) {
-        let parsed = try CommandParser.parse(input, defaultUnit: units)
+        let parsed = try CommandParser.parse(input, defaultUnit: units, parameters: parameters)
         guard let command = registry.command(named: parsed.name.text) else {
             throw CommandError("unknown command \"\(parsed.name.text)\"", range: parsed.name.range)
         }
-        return (command, Invocation(parsed: parsed, defaultUnit: units))
+        return (command, Invocation(parsed: parsed, defaultUnit: units, parameters: parameters))
     }
 
     private static func message(for error: Error) -> CommandMessage {
