@@ -33,7 +33,9 @@ struct ParamCommand: CADCommand {
             name: "PARAM", summary: "Set a global parameter",
             arguments: [
                 .init(name: "name", prompt: "Parameter name:", kind: .text),
-                .init(name: "value", prompt: "Value (a number, 10mm, 45deg or an expression):", kind: .text)
+                .init(name: "value",
+                      prompt: "Value (a number, 10mm, 45deg or an expression; put spaces inside parentheses):",
+                      kind: .text)
             ])
     }
 
@@ -100,6 +102,42 @@ struct ParamCommand: CADCommand {
         case .angle: return "\(parameter.name) = \(number) deg"
         case .scalar: return "\(parameter.name) = \(number)"
         }
+    }
+}
+
+/// `PARAMDEL`: removes a global parameter.
+///
+/// ```text
+/// PARAMDEL margin
+/// ```
+///
+/// Like `PARAM` it belongs to the session: it makes no revision and is not an undo step. A parameter that
+/// other parameters use is refused (the message names them), and so is a name that does not exist.
+struct ParamDeleteCommand: CADCommand {
+    var spec: CommandSpec {
+        CommandSpec(
+            name: "PARAMDEL", summary: "Remove a global parameter",
+            arguments: [
+                .init(name: "name", prompt: "Parameter name:", kind: .text)
+            ])
+    }
+
+    var action: SessionAction {
+        .parameter
+    }
+
+    func run(_ invocation: Invocation, in tx: inout CAD.Transaction) throws -> CommandOutput {
+        throw CommandError("PARAMDEL is handled by the session")
+    }
+
+    /// The name that the command text asks to remove. Nothing is changed here; the session removes it.
+    static func name(from invocation: Invocation) throws -> String {
+        var cursor = invocation.cursor()
+        guard let argument = cursor.take() else {
+            throw cursor.error("PARAMDEL needs the name of a parameter, such as PARAMDEL margin")
+        }
+        try cursor.expectEnd()
+        return argument.token.text
     }
 }
 

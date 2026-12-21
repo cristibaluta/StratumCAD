@@ -124,7 +124,7 @@ public actor CADSession {
         switch prepared.command.action {
         case .undo: return await undo()
         case .redo: return await redo()
-        case .parameter: return await applyParameterCommand(prepared.invocation)
+        case .parameter: return await applyParameterCommand(prepared.command, prepared.invocation)
         case .edit: break
         }
 
@@ -239,16 +239,24 @@ public actor CADSession {
         self.parameters = parameters
     }
 
-    /// `PARAM name value`: sets the parameter the command text describes and reports its value. It is not
-    /// a transaction: the document and its undo stack stay as they are.
-    private func applyParameterCommand(_ invocation: Invocation) async -> CommandResult {
+    /// `PARAM name value` sets the parameter the command text describes and reports its value, `PARAMDEL name`
+    /// removes one. Neither is a transaction: the document and its undo stack stay as they are.
+    private func applyParameterCommand(_ command: any CADCommand, _ invocation: Invocation) async -> CommandResult {
         do {
-            let parameter = try ParamCommand.parameter(from: invocation)
-            try setParameter(parameter)
+            let message: String
+            if command is ParamDeleteCommand {
+                let name = try ParamDeleteCommand.name(from: invocation)
+                let removed = try removeParameter(named: name)
+                message = "Parameter \(removed.name) removed"
+            } else {
+                let parameter = try ParamCommand.parameter(from: invocation)
+                try setParameter(parameter)
+                message = ParamCommand.summary(of: parameter, in: parameters)
+            }
             return CommandResult(succeeded: true,
                                  revision: await store.currentRevision,
                                  changes: CAD.ChangeSet(),
-                                 messages: [CommandMessage(.info, ParamCommand.summary(of: parameter, in: parameters))],
+                                 messages: [CommandMessage(.info, message)],
                                  createdIDs: [])
         } catch {
             return await failed(error)

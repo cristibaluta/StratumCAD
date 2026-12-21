@@ -296,4 +296,63 @@ final class GlobalParametersCommandTests: XCTestCase {
         let after = await session.globalParameters
         XCTAssertEqual(after, before)
     }
+
+    // MARK: PARAMDEL
+
+    func testParamDelRemovesAParameter() async throws {
+        let session = try await makeSession()
+        let result = await session.execute("PARAMDEL depth")
+        XCTAssertTrue(result.succeeded, "\(result.messages)")
+        let parameters = await session.globalParameters
+        XCTAssertNil(parameters.parameter(named: "depth"))
+        XCTAssertNotNil(parameters.parameter(named: "margin"))
+    }
+
+    func testParamDelMakesNoRevisionAndNoUndoStep() async throws {
+        let session = try await makeSession()
+        let before = await session.snapshot().revision
+        _ = await session.execute("PARAMDEL depth")
+        let after = await session.snapshot().revision
+        XCTAssertEqual(before, after)
+    }
+
+    func testParamDelRefusesAParameterThatOthersUse() async throws {
+        let session = try await makeSession()
+        let result = await session.execute("PARAMDEL margin")
+        XCTAssertFalse(result.succeeded)
+        let parameters = await session.globalParameters
+        XCTAssertNotNil(parameters.parameter(named: "margin"))
+    }
+
+    func testParamDelRefusesAMissingNameAndAMissingArgument() async throws {
+        let session = try await makeSession()
+        let missing = await session.execute("PARAMDEL nothing")
+        XCTAssertFalse(missing.succeeded)
+        let empty = await session.execute("PARAMDEL")
+        XCTAssertFalse(empty.succeeded)
+    }
+
+    // MARK: expressions in the file
+
+    func testParamKeepsTheWholeExpressionInTheFileAndNotItsResult() async throws {
+        let session = CADSession()
+        for command in ["PARAM stock_w 300mm", "PARAM margin 10mm", "PARAM pocket_w (stock_w - 2 * margin)", "PARAM half pocket_w/2"] {
+            let result = await session.execute(command)
+            XCTAssertTrue(result.succeeded, "\(command): \(result.messages)")
+        }
+        let text = await session.saveParameters()
+        XCTAssertTrue(text.contains("stock_w - 2 * margin"), text)
+        XCTAssertTrue(text.contains("pocket_w/2"), text)
+        XCTAssertFalse(text.contains("280"), text)
+
+        // A session started from the file still has the dependencies: a new margin moves pocket_w and half
+        let other = CADSession()
+        try await other.loadParameters(json: text)
+        let result = await other.execute("PARAM margin 20mm")
+        XCTAssertTrue(result.succeeded, "\(result.messages)")
+        let pocket = try await other.evaluate("pocket_w")
+        let half = try await other.evaluate("half")
+        XCTAssertEqual(pocket.value, 260, accuracy: 1e-9)
+        XCTAssertEqual(half.value, 130, accuracy: 1e-9)
+    }
 }

@@ -275,7 +275,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
-| Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION |
+| Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
@@ -789,3 +789,9 @@ Needs the solver chosen in the solver track.
 - DXF round trip: import, export, import again; geometry must match within tolerance.
 - Render batch tests: flattened arcs stay within the chord error at several zoom levels, and `Float` vertices stay accurate for large coordinates because the origin is subtracted first.
 - Proposed budget: a drag update under 16 ms for a drawing with 500 entities and constraints in connected groups of up to 100.
+
+### PARAMDEL
+
+`PARAMDEL name` removes a global parameter, the counterpart of `PARAM name value`. It is handled by the session like `PARAM` (no revision, no undo step) and is refused for a name that does not exist or that other parameters use. An app that lets people edit parameters sends `PARAM` and `PARAMDEL` as commands, so that the changes are part of its command history.
+
+The global parameters are saved by the app in their own file, written by the library (`CAD.JSON.encode(_:)`, `CADSession.saveParameters()`) and given back to it with `CADSession.loadParameters(json:)` when the app starts. The file keeps each parameter's name, unit and whole expression (`stock_w - 2 * margin`), never only its value, so a parameter that depends on another still follows it after the file is loaded. A value typed with `PARAM` is stored as typed; an expression with spaces goes in parentheses.
