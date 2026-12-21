@@ -273,7 +273,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 
 | Group | Commands (alias) |
 | --- | --- |
-| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, SPLINE (SPL), POINT (PO) |
+| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
@@ -414,6 +414,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.5 🟡 | PLINE (lines and arcs, close, path record) |
 | 5.6 🟡 | SLOT (center to center, overall) |
 | 5.7 🟡 | SPLINE (fit points, open or closed) |
+| 5.8 🟡 | GEAR (external spur gear: module, teeth, pressure angle, profile shift, backlash, bore) |
 
 Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
 
@@ -510,6 +511,20 @@ SPL #4.end @30,10 @30,-10        starts on an existing point, which the spline s
 ```
 
 The curve passes through every fit point, in the order typed. A spline is one entity, `Curve.spline(fit:isClosed:)`, that lists its fit points by ID, so moving a fit point (or a point shared with a line) reshapes it. It makes no path record. An open spline needs two points and a closed one three; two points in a row must not coincide. IDs come out in a fixed order: the new fit points in the order typed, then the spline. `createdIDs` lists the spline. `#n.start` and `#n.end` name the first and last fit point of an open spline, and `#n.mid` the point halfway along the parameter.
+
+Step 5.8 is implemented, with its tests written but not run yet (🟡). It draws an external spur gear with involute teeth. Syntax:
+
+```text
+GEAR 2 20 0,0                          module 2, 20 teeth, centered on 0,0
+GEAR 2 20 0,0 PA 25                    pressure angle 25 degrees (default 20)
+GEAR 2 12 0,0 X 0.3                    profile shift coefficient 0.3 (default 0)
+GEAR 2 20 0,0 BACKLASH 0.05 BORE 8     teeth cut 0.05 thinner, with a bore of diameter 8
+SPUR 1.5mm 32 #4.center                a center given as a reference is shared, not copied
+```
+
+The gear has a full depth tooth (a rack with addendum 1 module and dedendum 1.25 modules, as in ISO 53). With `m` the module, `z` the number of teeth, `x` the profile shift and `alpha` the pressure angle: pitch diameter `d = m z`, outside diameter `da = m (z + 2 + 2x)`, root diameter `df = m (z - 2.5 + 2x)`, base diameter `db = d cos(alpha)`, circular pitch `p = pi m` and tooth thickness on the pitch circle `s = m (pi / 2 + 2 x tan(alpha)) - backlash`. The command prints them. The module is a length, the number of teeth is 6 to 300, `PA` is 5 to 40 degrees, `X` is -2 to 2, `BACKLASH` is how much thinner the teeth are made along the pitch circle (also a way to leave room for a cutter) and `BORE` is the diameter of a hole, drawn as a circle. A gear that would have pointed teeth, no gap at the root or a bore as large as the root circle is refused. A gear with fewer teeth than a rack cutter can cut without undercut still draws, with a note that gives the profile shift that avoids it.
+
+Each flank is an involute of the base circle, a fit point spline through 12 points that are on the curve (within 0.2 % of the module of it); the tip and the bottom of the gaps are arcs; when the root circle is inside the base circle (below about 42 teeth at 20 degrees) a radial line joins them. There is no root fillet. Tooth 0 is centered on the +X direction from the center and the teeth run counter-clockwise. The outline is made of lines, arcs and splines that share their end points, with no path record (a path can't hold a spline), like `POLYGON`. Two gears with the same module and pressure angle mesh when their centers are `m (z1 + z2) / 2` apart, with no profile shift, and the second one (to the right of the first) is turned by `180 + 180 / z2` degrees about its center. IDs come out in a fixed order, described in the comment of `GearCommand`. `createdIDs` lists the segments and the bore. One command is one undo step. The Gear tool of Stratum CNC's 2D CAD takes one click, with the module, teeth and the options in its panel.
 
 The shape is a centripetal Catmull-Rom spline: one cubic piece between each two neighbouring fit points, with the knot spacing set to the square root of the distance. The tangent direction is continuous at every fit point, and unevenly spaced points do not make it loop or overshoot. An open spline leaves its ends as if it went on straight. `CAD.Spline` turns the fit points into cubic Bézier pieces, which gives exact bounds, nearest point and length (32 chords per piece) and flattening for the render batch with the usual chord error. The native file stores `{"type": "spline", "fit": [ids], "closed": bool}`; a `spline` record without a `fit` list (from another program) is still kept as a raw record. Control-point (CV) splines, tangent handles and fit-point tolerance are not part of this step. The demo has a Splines group, and its Spline mouse tool works like Polyline: click fit points, then Finish or Close.
 
