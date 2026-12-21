@@ -274,7 +274,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | Group | Commands (alias) |
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
-| Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
+| Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
 
@@ -285,7 +285,7 @@ PL contours are stored as separate lines and arcs sharing endpoints, with a path
 | Command | Policy |
 | --- | --- |
 | MOVE, ROTATE | Keep constraints inside the selection; ask before removing ones that block the change |
-| COPY, MIRROR | Copy internal constraints; MIRROR can add symmetry |
+| COPY, MIRROR, ARRAY | Copy internal constraints; MIRROR can add symmetry |
 | SCALE | Scale literal dimension values; ask before replacing expressions |
 | TRIM, EXTEND | Keep constraints on surviving parts and constrain new endpoints to the boundary |
 | OFFSET | Create a linked offset with one editable distance |
@@ -661,6 +661,17 @@ ROTATE and SCALE refuse a change that does nothing (a whole turn, a factor of 1)
 ROTATE, SCALE and MIRROR with `E` change the positions of the points the objects use, exactly as MOVE does, and a point that an object that is not changed also uses is copied instead of dragged. A circle stores its radius, so SCALE multiplies it; the radius of an arc is the distance between its points, so it follows them. A reflection runs every arc the other way round: the mirrored arc keeps its start and end points and its `ccw` flag turns over, which is what keeps the image the image of the original. MIRROR without `E` makes new objects like COPY does: points of their own, the same layer, color, linetype and lineweight, a path record for each copied polyline, and `createdIDs` listing the new entities and paths. The constraint rules in the table above (keep, copy, or add symmetry) arrive with phase 9.
 
 MOVE and COPY share this code with the new commands now: a `PlaneTransform` says where each point goes, and the objects are either changed in place or copied through it.
+
+`ARRAY` (`AR`) makes copies of objects in a grid or around a center. It takes the objects as leading `#12` references, then a type:
+
+```text
+ARRAY #4 #6 RECT 3 4 10 20    3 rows and 4 columns, 10 between rows (along Y), 20 between columns (along X)
+AR #11 POLAR 0,0 6            6 items in all, over a full circle about 0,0
+AR #11 POLAR #4.center 5 90   5 items in all, over 90 degrees counter-clockwise (negative: clockwise)
+AR #11 POLAR 0,0 8 360 N      the items go round the center but are not turned
+```
+
+The original stays where it is and is the first item, so RECT 3 4 adds 11 copies and POLAR 6 adds 5. A negative distance in RECT runs down or to the left. POLAR over a full circle divides it into as many steps as there are items; over a smaller angle the last item stands at the end of the angle. With `N` (or `NOROTATE`) the middle of the box around the objects goes round the center and the objects keep their direction. ARRAY refuses a grid of 1 by 1, a distance of zero between rows or columns that exist, a polar array of fewer than 2 items, an angle of zero or beyond 360 degrees either way, and more than 10000 items. The copies are made as COPY makes them (points of their own, the layer and style of the original, a path record for each copied polyline, `createdIDs` listing the new entities and paths), the whole array is one undo step, and locked layers and raw records are refused. It reuses `PlaneTransform`, so there is no geometry code of its own: each copy is one translation (RECT) or one rotation about the center (POLAR). An app only builds the command text, as for every other tool.
 
 The demo's Modify group has Rotate, Rotate a Path, Rotate Shared Points, Scale, Scale a Path, Mirror, Mirror Arcs (the arc runs the other way round), Mirror and Erase Originals, Rotate, Scale, Mirror, Undo, and Bad Input.
 
