@@ -65,12 +65,17 @@ public enum SessionAction: Sendable {
     case redo
     /// Sets a global parameter (`PARAM`). Session state, so no revision and no undo step.
     case parameter
+    /// Changes a session setting (`INFER`). Session state, so no revision and no undo step.
+    case setting
 }
 
 public struct CommandOutput: Sendable {
     public var messages: [String]
     /// IDs of the objects the command created, so an app can select them.
     public var createdIDs: [CAD.ID]
+    /// Constraints the command proposes from the way its input was given (step 9.5). The session adds
+    /// the ones its `InferenceOptions` allow.
+    public var inferred: [InferredConstraint] = []
 
     public init(messages: [String] = [], createdIDs: [CAD.ID] = []) {
         self.messages = messages

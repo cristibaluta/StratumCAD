@@ -29,6 +29,8 @@ public struct CommandResult: Sendable {
     /// When the constraint solver refused the command: the constraints that conflict, or that would
     /// over-constrain the geometry (see `CAD.SolverError`). Empty otherwise.
     public var conflicts: [CAD.ID] = []
+    /// The constraints inference added (step 9.5), also counted in `changes`.
+    public var inferred: [InferredItem] = []
 
     public var errorMessage: CommandMessage? {
         messages.first { $0.severity == .error }
@@ -53,6 +55,9 @@ public struct PreviewResult: Sendable {
     public var removedEntities: Set<CAD.ID>
     public var changes: CAD.ChangeSet
     public var messages: [CommandMessage]
+    /// The constraints inference would add (step 9.5), with the IDs they would get, so the app can show
+    /// them while the command is being entered.
+    public var inferred: [InferredItem] = []
 }
 
 /// The single entry point of the library (spec "Single API"): one complete AutoCAD-style command in,
@@ -69,17 +74,21 @@ public actor CADSession {
     /// Solves the constraints at the end of every command (step 9.1).
     public nonisolated let solver: any ConstraintSolver
     private var parameters: CAD.GlobalParameters
+    private var inference: InferenceOptions
 
     /// `parameters` are the global parameters (see `CAD.GlobalParameters`) that commands can use.
     /// `solver` keeps the constraints satisfied after every command; it can be swapped (spec "Build or buy").
+    /// `inference` says which constraints drawing commands infer from their input (step 9.5).
     public init(document: CAD.Document = CAD.Document(),
                 registry: CommandRegistry = .standard,
                 parameters: CAD.GlobalParameters = CAD.GlobalParameters(),
-                solver: any ConstraintSolver = CAD.NewtonSolver()) {
+                solver: any ConstraintSolver = CAD.NewtonSolver(),
+                inference: InferenceOptions = .off) {
         self.store = CAD.DocumentStore(document: document)
         self.registry = registry
         self.parameters = parameters
         self.solver = solver
+        self.inference = inference
     }
 
     // MARK: reading
@@ -135,25 +144,32 @@ public actor CADSession {
         case .undo: return await undo()
         case .redo: return await redo()
         case .parameter: return await applyParameterCommand(prepared.command, prepared.invocation)
+        case .setting: return await applySettingCommand(prepared.command, prepared.invocation)
         case .edit: break
         }
 
         let command = prepared.command
         let invocation = prepared.invocation
         let solver = self.solver
+        let inference = self.inference
         do {
-            let outcome = try await store.perform(input.trimmed) { (tx: inout CAD.Transaction) throws -> CommandOutput in
-                let before = tx.document
-                let output = try command.run(invocation, in: &tx)
-                try SolveStep.run(solver, before: before, in: &tx)
-                return output
+            let outcome = try await store.perform(input.trimmed) {
+                (tx: inout CAD.Transaction) throws -> (CommandOutput, [InferredItem]) in
+                try Self.run(command, invocation, solver: solver, inference: inference, in: &tx)
             }
-            return CommandResult(
+            let (output, inferred) = outcome.value
+            var messages = output.messages
+            if let line = InferenceStep.message(inferred) {
+                messages.append(line)
+            }
+            var result = CommandResult(
                 succeeded: true,
                 revision: outcome.commit.revision,
                 changes: outcome.commit.changes,
-                messages: outcome.value.messages.map { CommandMessage(.info, $0) },
-                createdIDs: outcome.value.createdIDs)
+                messages: messages.map { CommandMessage(.info, $0) },
+                createdIDs: output.createdIDs)
+            result.inferred = inferred
+            return result
         } catch {
             return await failed(error)
         }
@@ -277,6 +293,32 @@ public actor CADSession {
         }
     }
 
+    // MARK: inference
+
+    /// Which constraints drawing commands infer from their input (step 9.5).
+    public var inferenceOptions: InferenceOptions {
+        inference
+    }
+
+    /// Changes which constraints are inferred. Session state: no revision and no undo step.
+    public func setInference(_ options: InferenceOptions) {
+        inference = options
+    }
+
+    /// `INFER ...` changes the inference options and reports them. Not a transaction.
+    private func applySettingCommand(_ command: any CADCommand, _ invocation: Invocation) async -> CommandResult {
+        do {
+            inference = try InferCommand.options(from: invocation, current: inference)
+            return CommandResult(succeeded: true,
+                                 revision: await store.currentRevision,
+                                 changes: CAD.ChangeSet(),
+                                 messages: [CommandMessage(.info, InferCommand.summary(inference))],
+                                 createdIDs: [])
+        } catch {
+            return await failed(error)
+        }
+    }
+
     /// The value of an expression such as `pocket_w / 2`, in millimetres or degrees.
     public func evaluate(_ expression: String) throws -> CAD.Quantity {
         try parameters.evaluate(expression)
@@ -320,11 +362,10 @@ public actor CADSession {
             let command = prepared.command
             let invocation = prepared.invocation
             let solver = self.solver
-            let dry = try await store.dryRun { (tx: inout CAD.Transaction) throws -> CommandOutput in
-                let before = tx.document
-                let output = try command.run(invocation, in: &tx)
-                try SolveStep.run(solver, before: before, in: &tx)
-                return output
+            let inference = self.inference
+            let dry = try await store.dryRun {
+                (tx: inout CAD.Transaction) throws -> (CommandOutput, [InferredItem]) in
+                try Self.run(command, invocation, solver: solver, inference: inference, in: &tx)
             }
             let document = dry.document
             var shapes: [PreviewShape] = []
@@ -341,12 +382,17 @@ public actor CADSession {
                                         pixelSize: pixelSize,
                                         origin: origin,
                                         entities: rebuilt)
+            var messages = dry.value.0.messages
+            if let line = InferenceStep.message(dry.value.1) {
+                messages.append(line)
+            }
             return PreviewResult(succeeded: true,
                                  shapes: shapes,
                                  batch: batch,
                                  removedEntities: dry.changes.removedEntityIDs,
                                  changes: dry.changes,
-                                 messages: dry.value.messages.map { CommandMessage(.info, $0) })
+                                 messages: messages.map { CommandMessage(.info, $0) },
+                                 inferred: dry.value.1)
         } catch {
             return PreviewResult(succeeded: false,
                                  shapes: [],
@@ -358,6 +404,24 @@ public actor CADSession {
     }
 
     // MARK: helpers
+
+    /// One command inside its transaction: the command, the constraints it inferred, the parameters that
+    /// changed, then the solver. The same for `execute` and `preview`.
+    private static func run(_ command: any CADCommand,
+                            _ invocation: Invocation,
+                            solver: any ConstraintSolver,
+                            inference: InferenceOptions,
+                            in tx: inout CAD.Transaction) throws -> (CommandOutput, [InferredItem]) {
+        let before = tx.document
+        let output = try command.run(invocation, in: &tx)
+        let inferred = InferenceStep.run(output.inferred,
+                                         options: inference,
+                                         solver: solver,
+                                         before: before,
+                                         in: &tx)
+        try SolveStep.run(solver, before: before, in: &tx)
+        return (output, inferred)
+    }
 
     /// The global parameters with the document's own parameters laid over them, for one command. A
     /// document parameter hides a global one with the same name.

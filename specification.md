@@ -276,7 +276,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS (PAR), CONSTRUCTION, PARAM, PARAMDEL |
-| General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
+| General | UNDO (U), REDO, INFER, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
 
@@ -416,7 +416,7 @@ Each step adds the command, its preview, its undo behavior, its flattening into 
 | 5.7 🟡 | SPLINE (fit points, open or closed) |
 | 5.8 🟡 | GEAR (external spur gear: module, teeth, pressure angle, profile shift, backlash, bore) |
 
-Shapes are drawn without constraints in this phase. Inferred constraints come with phase 9.
+Shapes are drawn without constraints in this phase. Inferred constraints came with step 9.5 (LINE, RECTANG and CIRCLE, when inference is on).
 
 Step 5.1 is implemented, with its tests deliberately not written yet (🟡). Syntax:
 
@@ -793,7 +793,7 @@ Needs the solver chosen in the solver track.
 | 9.2 ✅ | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
 | 9.3 ✅ | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
 | 9.4 ✅ | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
-| 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
+| 9.5 ✅ | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
 | 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
 | 9.7 | Dragging with live solving | A drag update meets the time budget below |
 
@@ -921,6 +921,44 @@ DCON EDIT #15 150                              a number: the dimension no longer
 The global parameters stay as they were: values for typing, kept by the app in their own file, with no link from the drawing. Changing one never moves anything.
 
 The demo has a Drawing Parameters group: Plate Follows Its Parameters (a plate and pocket fully dimensioned with parameters; changing the stock width and the margin resizes and moves the pocket), Arm Length and Angle, Holes and Pitch (`pitch = hole_d * 4`), and Bad Input (a circle of parameters, a global name, deleting parameters in use, values a dimension cannot take, and `PAR LIST`).
+
+Step 9.5 is implemented, with its tests written and run (`InferenceTests`). A drawing command proposes constraints from the way its input was given (`CommandOutput.inferred`, each an `InferredConstraint` with its source), and the session adds the ones its `InferenceOptions` allow, after the command and before the solver, in the same transaction:
+
+```text
+REC 0,0 @120,80
+Rectangle: width 120, height 80
+Inferred: #10 fixed, #11 horizontal, #12 vertical, #13 horizontal, #14 vertical,
+          #15 horizontal distance 120, #16 vertical distance 80
+```
+
+| Input | Inferred | Source |
+| --- | --- | --- |
+| `REC` | the bottom and top sides horizontal, the others vertical | alignment |
+| `REC 0,0 @120,80`, `REC 0,0 D 120 80` | horizontal distance on the first side, vertical distance on the second (signed, so `D -30 20` keeps its direction) | dimension |
+| `LINE ... @dx,dy` | horizontal distance dx and vertical distance dy; a zero part makes the line vertical or horizontal instead | dimension, alignment |
+| `LINE ... @d<angle` | the length d; at a multiple of 90 degrees also horizontal or vertical | dimension, alignment |
+| `LINE` between absolute points or snaps | horizontal or vertical when the line is within the tolerance (1 degree by default) of the axis; the solver straightens it | alignment |
+| `CIRCLE 0,0 25`, `CIRCLE 0,0 D 50` | radius or diameter (the 2P and 3P forms infer nothing) | dimension |
+| a new point typed as absolute `0,0` | FIX on that point; other absolute coordinates only place | origin |
+| a point snapped to `#12.mid` of a line | MIDPOINT of the new point and the line | snap |
+| `#12.start`, `#12.end`, `#12.center` | nothing more: the point is shared, which already joins the objects | |
+| a size from the drawing's parameters (`D w h`, `@w,h/2`, `hole_d/2`) | the dimension follows the expression (step 9.4); global parameters and numbers are kept as numbers | dimension |
+
+- **Never a failure.** Inferred constraints are tried together; when they cannot all hold with the constraints already in the document (a line drawn between two points that are already level), they are added one at a time in the order above and those the solver refuses as conflicting or redundant are left out. The command itself still succeeds.
+- **Shown.** `CommandResult.inferred` and `PreviewResult.inferred` list them as `InferredItem` (ID, source, constraint), and both add an `Inferred: ...` message. The preview gives the same IDs the command will give, so an app can show the constraints while the command is being entered, and let the user switch kinds off before committing. Undo removes them with the command.
+- **Switchable.** `INFER` (or `CADSession.setInference(_:)`, `inferenceOptions`, `CADSession(inference:)`) is session state, like `PARAM`: no revision, no undo step.
+
+```text
+INFER                       shows the settings
+INFER ON                    infer constraints (OFF: none)
+INFER DIMENSIONS OFF        one kind: SNAPS (S), DIMENSIONS (D), ORIGIN (O) or ALIGNMENT (A)
+INFER TOLERANCE 2           alignment tolerance in degrees, 0 to 10 (T)
+```
+
+- **Off by default.** Inference is off until step 9.6: the modify commands do not keep constraints yet (SCALE of a dimensioned line would be undone by the solver), and scripts that number objects by hand would see the constraint IDs in between. An app turns it on with `INFER ON` or `CADSession(inference: .on)`.
+- **Not yet.** ARC, PLINE, POLYGON, SLOT, SPLINE and GEAR infer nothing yet, and there is no snap to a tangent or a nearest point in command text, so those rows of "From input to constraints" wait for the commands that make them.
+
+The demo has an Inferred Constraints group: Rectangle From Typed Sizes (the example above, then its inferred dimensions edited), Typed and Nearly Straight Lines, Midpoint Snap, Sizes From Parameters, and Switching Inference.
 
 ### Phase 10. Annotation
 

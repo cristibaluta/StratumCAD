@@ -17,6 +17,11 @@ import CADModel
 /// 2P and 3P forms compute a new center, and the points typed there only place the circle: they are
 /// not stored. Lengths take a unit (`1in`, `25mm`). In `spec(for:)` the 2P and 3P options replace the
 /// center and radius arguments.
+///
+/// Inferred constraints (step 9.5, when the session's inference is on): in the center forms, the typed
+/// radius or diameter becomes a driving dimension (following a parameter such as `hole_d/2`), a new center
+/// typed at 0,0 is fixed, and a center snapped to `#12.mid` stays at the middle of that line. The 2P and 3P
+/// forms infer nothing.
 struct CircleCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -52,7 +57,19 @@ struct CircleCommand: CADCommand {
 
         let message = "Circle #\(id): center \(NumberText.format(input.center.position.x)),"
             + "\(NumberText.format(input.center.position.y)), radius \(NumberText.format(input.radius))"
-        return CommandOutput(messages: [message], createdIDs: [id])
+        var output = CommandOutput(messages: [message], createdIDs: [id])
+        if let typed = input.typedCenter {
+            var inference = Inference(document: tx.document, parameters: invocation.parameters)
+            inference.point(typed, pointID: centerID)
+            let label = input.center.position + SIMD2<Double>(1, 1) / 2.squareRoot() * input.radius
+            if input.isDiameter {
+                inference.dimension(.diameter, [id], value: input.radius * 2, expression: input.expression, label: label)
+            } else {
+                inference.dimension(.radius, [id], value: input.radius, expression: input.expression, label: label)
+            }
+            output.inferred = inference.items
+        }
+        return output
     }
 
     // MARK: reading the command text
@@ -60,6 +77,10 @@ struct CircleCommand: CADCommand {
     private struct Input {
         var center: ResolvedPoint
         var radius: Double
+        /// The center forms only: how the center was given, and how the size was typed.
+        var typedCenter: TypedPoint?
+        var isDiameter = false
+        var expression: String?
     }
 
     private func read(_ invocation: Invocation, document: CAD.Document) throws -> Input {
@@ -116,15 +137,21 @@ struct CircleCommand: CADCommand {
             return Input(center: ResolvedPoint(position: a + offset), radius: radius)
         }
 
-        let center = try cursor.point("center point", base: nil, in: document)
+        let typedCenter = try cursor.typedPoint("center point", base: nil, in: document)
+        let center = typedCenter.resolved
         let isDiameter = cursor.takeWord(["D", "Diameter"]) != nil
         let what = isDiameter ? "diameter" : "radius"
         let valueToken = cursor.peek()?.token
+        let expression = cursor.linkedExpression()
         let value = try cursor.length(what)
         guard value > 0 else {
             throw cursor.error("the \(what) must be greater than zero", at: valueToken)
         }
         try cursor.expectEnd()
-        return Input(center: center, radius: isDiameter ? value / 2 : value)
+        return Input(center: center,
+                     radius: isDiameter ? value / 2 : value,
+                     typedCenter: typedCenter,
+                     isDiameter: isDiameter,
+                     expression: expression)
     }
 }

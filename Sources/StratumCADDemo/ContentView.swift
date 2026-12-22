@@ -223,6 +223,13 @@ struct ContentView: View {
                     demoButton("Units and Parameters") { DemoDimensions().demoValues() }
                     demoButton("Bad Input (Dimensions)") { DemoDimensions().demoBadInput() }
                 }
+                Section("Inferred Constraints") {
+                    demoButton("Rectangle From Typed Sizes") { DemoInference().demoRectangle() }
+                    demoButton("Typed and Nearly Straight Lines") { DemoInference().demoLines() }
+                    demoButton("Midpoint Snap") { DemoInference().demoMidpointSnap() }
+                    demoButton("Sizes From Parameters") { DemoInference().demoParameters() }
+                    demoButton("Switching Inference") { DemoInference().demoSwitches() }
+                }
                 Section("Parameters") {
                     demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
                     demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }

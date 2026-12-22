@@ -78,6 +78,7 @@ public struct CommandRegistry: Sendable {
         try! r.register(GeomConstraintCommand())
         try! r.register(DimConstraintCommand())
         try! r.register(ParametersCommand())
+        try! r.register(InferCommand())
         try! r.register(ParamCommand())
         try! r.register(ParamDeleteCommand())
         return r
