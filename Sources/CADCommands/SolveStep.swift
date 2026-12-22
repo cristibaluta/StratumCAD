@@ -7,6 +7,7 @@ import CADSolver
 enum SolveStep {
     /// `before` is the document as it was before the command ran.
     static func run(_ solver: any ConstraintSolver, before: CAD.Document, in tx: inout CAD.Transaction) throws {
+        try ParameterStep.run(in: &tx)
         let document = tx.document
         guard !document.modelSpace.constraints.isEmpty else {
             return

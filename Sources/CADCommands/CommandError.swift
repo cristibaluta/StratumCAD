@@ -41,13 +41,3 @@ extension StringProtocol {
         return String(s)
     }
 }
-
-extension CAD.LengthUnit {
-    /// Internal units are millimetres.
-    public var millimetresPerUnit: Double {
-        switch self {
-        case .millimetre: return 1
-        case .inch: return 25.4
-        }
-    }
-}

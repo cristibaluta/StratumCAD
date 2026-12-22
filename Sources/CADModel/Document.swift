@@ -238,6 +238,9 @@ extension CAD {
                 } catch {
                 }
             }
+
+            // Parameters evaluate, without cycles, and dimension expressions use them (step 9.4).
+            issues += parameterIssues()
             return issues
         }
 

@@ -87,6 +87,11 @@ extension CAD {
         /// Constants that cannot be used as a parameter name.
         static let constants: Set<String> = ["pi"]
 
+        /// True for a constant such as `pi`, ignoring case.
+        public static func isConstant(_ name: String) -> Bool {
+            constants.contains(name.lowercased())
+        }
+
         /// Unit words that cannot be used as a parameter name.
         static let unitWords: Set<String> = ["mm", "in", "deg", "rad"]
 

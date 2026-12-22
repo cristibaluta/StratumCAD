@@ -7,6 +7,14 @@ extension CAD {
     public enum LengthUnit: String, Sendable, Codable, CaseIterable {
         case millimetre = "mm"
         case inch = "in"
+
+        /// Internal units are millimetres.
+        public var millimetresPerUnit: Double {
+            switch self {
+            case .millimetre: return 1
+            case .inch: return 25.4
+            }
+        }
     }
 
     public struct Header: Sendable, Equatable {

@@ -68,6 +68,8 @@ struct DimConstraintCommand: CADCommand {
     private struct Tail {
         var value: Double?
         var valueToken: CommandToken?
+        /// The expression the value came from, when it uses the drawing's own parameters (step 9.4).
+        var expression: String?
         var driving: Bool?
         var label: SIMD2<Double>?
     }
@@ -129,12 +131,14 @@ struct DimConstraintCommand: CADCommand {
                                range: (tail.valueToken ?? tokens.first)?.range)
         }
         constraint.dimension!.value = value
+        constraint.dimension!.expression = driving ? tail.expression : nil
         constraint.dimension!.labelPosition = tail.label ?? Self.defaultLabel(targets, in: document)
 
         let id = tx.allocateID()
         try tx.apply(.addConstraint(id: id, constraint))
         let on = refs.map { "#\($0)" }.joined(separator: ", ")
-        let message = "Dimension #\(id): \(Self.name(kind)) \(Self.text(kind, value)) on \(on) ("
+        let message = "Dimension #\(id): \(Self.name(kind)) \(Self.text(kind, value))"
+            + Self.following(constraint.dimension!.expression) + " on \(on) ("
             + (driving ? "driving" : "driven") + ")"
         return CommandOutput(messages: [message], createdIDs: [id])
     }
@@ -231,12 +235,17 @@ struct DimConstraintCommand: CADCommand {
         if let label = tail.label {
             constraint.dimension!.labelPosition = label
         }
-        constraint.dimension!.expression = tail.value == nil ? old.expression : nil
+        if tail.value != nil {
+            constraint.dimension!.expression = tail.expression
+        } else if driving != old.isDriving {
+            constraint.dimension!.expression = nil
+        }
         guard constraint != document.modelSpace.constraints[id] else {
             return CommandOutput(messages: ["Dimension #\(id) is already like that"])
         }
         try tx.apply(.setConstraint(id: id, constraint))
-        let message = "Dimension #\(id): \(Self.name(kind)) \(Self.text(kind, value)) ("
+        let message = "Dimension #\(id): \(Self.name(kind)) \(Self.text(kind, value))"
+            + Self.following(constraint.dimension!.expression) + " ("
             + (driving ? "driving" : "driven") + ")"
         return CommandOutput(messages: [message])
     }
@@ -250,6 +259,7 @@ struct DimConstraintCommand: CADCommand {
         var tail = Tail()
         if cursor.nextIsNumeric {
             let token = cursor.peek()!.token
+            tail.expression = try linkedExpression(cursor)
             let typed: Double
             if kind == .angle {
                 let degrees = try cursor.angleDegrees("angle")
@@ -281,6 +291,32 @@ struct DimConstraintCommand: CADCommand {
         return tail
     }
 
+    /// The text of the next argument when it is a name or an expression that uses the drawing's own
+    /// parameters, so the dimension keeps it and follows them; nil for a number or global parameters only.
+    /// Mixing the two is refused: the file would depend on parameters it does not hold.
+    private func linkedExpression(_ cursor: ArgumentCursor) throws -> String? {
+        guard let next = cursor.peek() else {
+            return nil
+        }
+        let text: String
+        switch next.value {
+        case .word(let w): text = w
+        case .expression(let x): text = x
+        default: return nil
+        }
+        let names = (try? CAD.ParameterExpression.names(in: text)) ?? []
+        guard names.contains(where: { cursor.parameters.isDocumentName($0) }) else {
+            return nil
+        }
+        let global = names.first { !cursor.parameters.isDocumentName($0) && !CAD.ParameterExpression.isConstant($0) }
+        if let global {
+            throw cursor.error("\"\(global)\" is a global parameter; a dimension that follows the drawing's parameters "
+                               + "can use only those: add it with PARAMETERS SET \(global) ...",
+                               at: next.token)
+        }
+        return text
+    }
+
     // MARK: values
 
     private static let tiny = 1e-9
@@ -305,6 +341,14 @@ struct DimConstraintCommand: CADCommand {
     /// The value as it reads: mm, or degrees for an angle; the sign only says which way, so it is dropped.
     static func text(_ kind: CAD.Constraint.Kind, _ value: Double) -> String {
         kind == .angle ? NumberText.format(abs(value) * 180 / .pi) + "°" : NumberText.format(abs(value))
+    }
+
+    /// ` = pocket_w` after the value of a dimension that follows parameters; empty otherwise.
+    private static func following(_ expression: String?) -> String {
+        guard let expression else {
+            return ""
+        }
+        return " = " + expression
     }
 
     /// Where a label goes when none is given: the middle of what the dimension measures.

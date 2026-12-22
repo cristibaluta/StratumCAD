@@ -7,7 +7,8 @@ extension CAD {
         case unitless = "none"
     }
 
-    /// A named value. The expression is stored as text and evaluated from phase 9.4.
+    /// A named value. The expression is stored as text and evaluated by `CAD.ParameterTable.values()` or
+    /// `CAD.GlobalParameters` (step 9.4).
     public struct Parameter: Sendable, Equatable {
         public var name: String
         public var unit: ParameterUnit

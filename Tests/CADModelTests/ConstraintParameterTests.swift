@@ -93,6 +93,28 @@ final class ConstraintParameterTests: XCTestCase {
         XCTAssertEqual(code { try doc.addParameter(CAD.Parameter(name: "empty", expression: " ")) }, .invalidValue)
     }
 
+    // 9.4
+    func testValidationEvaluatesParameters() throws {
+        var doc = CAD.Document()
+        try doc.addParameter(CAD.Parameter(name: "a", expression: "b + 1mm"))
+        try doc.addParameter(CAD.Parameter(name: "b", expression: "a"))
+        XCTAssertEqual(doc.validate().first?.code, .parameterCycle)
+
+        var other = CAD.Document()
+        try other.addParameter(CAD.Parameter(name: "w", expression: "100 mm"))
+        let p = other.addPoint([0, 0])
+        let q = other.addPoint([100, 0])
+        let dim = try other.addConstraint(CAD.Constraint(.distance, refs: [p, q],
+                                                         dimension: .init(value: 100, expression: "w")))
+        XCTAssertEqual(other.validate(), [])
+        XCTAssertEqual(try other.dimensionValue(of: "w / 4", for: .distance, values: other.parameterValues()), 25)
+        XCTAssertEqual(other.dimensions(using: "W"), [dim])
+        other.modelSpace.constraints[dim]?.dimension?.expression = "w + nothing"
+        XCTAssertEqual(other.validate().first?.code, .invalidExpression)
+        other.modelSpace.constraints[dim]?.dimension?.expression = "45deg"
+        XCTAssertEqual(other.validate().first?.object, dim)
+    }
+
     func testParameterUnits() throws {
         var doc = CAD.Document()
         try doc.addParameter(CAD.Parameter(name: "angle1", unit: .degree, expression: "45"))

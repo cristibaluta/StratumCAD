@@ -121,8 +121,9 @@ public actor CADSession {
     /// Bad input returns a message that points at the faulty token.
     @discardableResult
     public func execute(_ input: String) async -> CommandResult {
-        let parameters = self.parameters
-        let units = await store.snapshot().document.header.units
+        let document = await store.snapshot().document
+        let units = document.header.units
+        let parameters = commandParameters(for: document)
         let prepared: (command: any CADCommand, invocation: Invocation)
         do {
             prepared = try prepare(input, units: units, parameters: parameters)
@@ -308,8 +309,9 @@ public actor CADSession {
     public func preview(_ input: String,
                         pixelSize: Double = 1,
                         origin: SIMD2<Double> = .zero) async -> PreviewResult {
-        let parameters = self.parameters
-        let units = await store.snapshot().document.header.units
+        let current = await store.snapshot().document
+        let units = current.header.units
+        let parameters = commandParameters(for: current)
         do {
             let prepared = try prepare(input, units: units, parameters: parameters)
             guard prepared.command.action == .edit else {
@@ -356,6 +358,12 @@ public actor CADSession {
     }
 
     // MARK: helpers
+
+    /// The global parameters with the document's own parameters laid over them, for one command. A
+    /// document parameter hides a global one with the same name.
+    private func commandParameters(for document: CAD.Document) -> CAD.GlobalParameters {
+        parameters.overlaid(by: (try? document.parameterValues()) ?? [:])
+    }
 
     private nonisolated func prepare(_ input: String,
                                      units: CAD.LengthUnit,

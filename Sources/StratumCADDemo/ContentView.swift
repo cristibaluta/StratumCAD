@@ -229,6 +229,12 @@ struct ContentView: View {
                     demoButton("From a Parameters File") { DemoParameters().demoFromFile() }
                     demoButton("Bad Input (Parameters)") { DemoParameters().demoBadInput() }
                 }
+                Section("Drawing Parameters") {
+                    demoButton("Plate Follows Its Parameters") { DemoDrawingParameters().demoPlate() }
+                    demoButton("Arm Length and Angle") { DemoDrawingParameters().demoArm() }
+                    demoButton("Holes and Pitch") { DemoDrawingParameters().demoHoles() }
+                    demoButton("Bad Input (Drawing Parameters)") { DemoDrawingParameters().demoBadInput() }
+                }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }
                 }

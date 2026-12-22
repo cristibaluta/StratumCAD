@@ -170,7 +170,7 @@ Besides the parameters stored in a document, the session holds a list of **globa
 
 - **API:** `CADSession.setParameter(_:)`, `removeParameter(named:)`, `setParameters(_:)`, `globalParameters`, `evaluate(_:)`, `saveParameters()` and `loadParameters(json:)`. The model type is `CAD.GlobalParameters`. A change that would leave the list invalid (bad name, expression that does not evaluate, wrong kind of value for the unit, a cycle, removing a parameter that another one uses) throws and changes nothing. Parameters are not part of the document, not undone and make no revision.
 - **Expressions:** numbers with an optional unit (`mm`, `in`, `deg`, `rad`), parameter names, `pi`, `+ - * / ^` and parentheses. Values are lengths (kept in mm), angles (kept in degrees) or plain numbers. Adding needs the same kind on both sides (`margin + 5mm`, not `margin + 5`); a length times a length is refused. A plain number in a parameter takes the unit of the parameter.
-- **Command line:** wherever a command takes a length, angle, number or integer, a parameter name or an expression may be typed instead: `CIRCLE 0,0 pocket_w/2`, `ARC C 0,0 50 0 tilt`, `POLYGON sides 0,0 I 50`. The parts of a point may be expressions too: `LINE 0,0 @stock_w,margin*2`, `@margin<tilt`. Expressions with spaces go in parentheses: `(pocket_w / 4 + 5mm)`. A command option such as `C` or `D` wins over a parameter with the same name. The command uses the value at the moment it runs; the drawing keeps no link to the parameter.
+- **Command line:** wherever a command takes a length, angle, number or integer, a parameter name or an expression may be typed instead: `CIRCLE 0,0 pocket_w/2`, `ARC C 0,0 50 0 tilt`, `POLYGON sides 0,0 I 50`. The parts of a point may be expressions too: `LINE 0,0 @stock_w,margin*2`, `@margin<tilt`. Expressions with spaces go in parentheses: `(pocket_w / 4 + 5mm)`. A command option such as `C` or `D` wins over a parameter with the same name. The command uses the value at the moment it runs; the drawing keeps no link to a global parameter. The drawing's own parameters (step 9.4) can be used the same way, and hide a global parameter with the same name.
 - **File:** a separate JSON file, `{"format": "StratumCAD.parameters", "schemaVersion": 1, "parameters": [{"name", "unit", "expression"}]}`, written and read by `CAD.JSON.encode(_:)` and `CAD.JSON.decodeParameters(_:)`. A file from a newer schema is refused; a file that breaks the rules is refused as a whole.
 
 Imported geometry starts with no constraints. Constraints and parameters are written to DXF only as optional extra data that other programs ignore, and are not exported to DWG in version 1.
@@ -275,7 +275,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
-| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
+| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS (PAR), CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
@@ -792,7 +792,7 @@ Needs the solver chosen in the solver track.
 | 9.1 ✅ | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
 | 9.2 ✅ | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
 | 9.3 ✅ | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
-| 9.4 | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
+| 9.4 ✅ | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
 | 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
 | 9.7 | Dragging with live solving | A drag update meets the time budget below |
@@ -886,7 +886,7 @@ ERASE #12                         removes the dimension; the geometry stays wher
 
 After the type come the references (read as in GEOMCONSTRAINT, with the same refusals and the same rule for locked layers), then, all optional and in this order, the value, `DRIVEN` or `DRIVING`, and `AT` with a label point. The kinds stored are those of the model: `distance`, `horizontalDistance`, `verticalDistance`, `angle`, `radius` and `diameter`.
 
-- **Values.** A length takes a unit (`2in`) or the drawing unit, and may be a parameter or an expression (`w`, `w/3`); an angle is in degrees, at most 180, and is stored in radians. The value is read once and the dimension keeps the number (`Dimension.expression` stays empty); dimensions that follow a parameter are step 9.4. Without a value the dimension takes the size the geometry has now (`CAD.DimensionMeasure.value(of:in:)`, which measures without solving), so nothing moves. An aligned distance, a radius and a diameter must be more than 0.
+- **Values.** A length takes a unit (`2in`) or the drawing unit, and may be a parameter or an expression (`w`, `w/3`); an angle is in degrees, at most 180, and is stored in radians. A value that uses the drawing's own parameters keeps its expression and follows them (step 9.4); any other value is read once and the dimension keeps the number. Without a value the dimension takes the size the geometry has now (`CAD.DimensionMeasure.value(of:in:)`, which measures without solving), so nothing moves. An aligned distance, a radius and a diameter must be more than 0.
 - **Direction.** Horizontal and vertical distances and angles are signed in the model (second minus first, counterclockwise from the first line). A typed value is positive and takes the sign the geometry has, so `DCON H #4 120` on a line drawn right to left keeps it right to left, and an angle keeps opening the way it does; a negative value turns it round.
 - **Driving** dimensions are equations for the solver of step 9.1: the geometry moves as little as it can to match, FIX holds what is fixed, and a dimension that conflicts with others or only repeats them (a second length on the same line, a diameter on a circle whose radius is already set) is refused, naming the constraints concerned, and nothing changes.
 - **Driven** dimensions take no value (one given with DRIVEN is refused), never conflict, and are measured again after every command, so they follow the geometry. They may be added to geometry on a locked layer.
@@ -896,6 +896,31 @@ After the type come the references (read as in GEOMCONSTRAINT, with the same ref
 Dimensions are saved in the native file with their value, driving flag and label position, and come back unchanged; the tests save, load, save again and then edit the loaded dimension. They are not drawn yet; the app can list them from the snapshot.
 
 The demo has a Dimensions group: Plate Sized by Dimensions (a rectangle sized and then resized by editing its dimensions), Angle, Radius, Diameter, Spacing, Driving and Driven, Units and Parameters, and Bad Input.
+
+Step 9.4 is implemented, with its tests written and run (`DocumentParametersTests`, and `ConstraintParameterTests` for the model). The expression parser and the evaluation with cycle rejection already served the global parameters; this step gives the drawing its own parameters, evaluated with the same rules and saved in its file, and lets dimensions follow them. `PARAMETERS` (`PAR`) changes them, each command one undo step:
+
+```text
+PARAMETERS SET stock_w 300mm                   adds a parameter, or replaces it (S)
+PAR SET margin 10mm
+PAR SET pocket_w (stock_w - 2 * margin)        an expression with spaces goes in parentheses
+PAR SET pocket_w stock_w-2*margin              the same, without spaces
+PAR DELETE margin                              removes it (D); refused while something uses it
+PAR LIST                                       names, values and expressions (L)
+
+DCON A #6 pocket_w                             a dimension that follows pocket_w
+DCON EDIT #15 (stock_w / 2)                    follows an expression instead
+DCON EDIT #15 150                              a number: the dimension no longer follows anything
+```
+
+- **Evaluation.** `CAD.ParameterTable.values()` and `Document.parameterValues()` evaluate the drawing's parameters with the rules of the global ones (`CAD.ParameterEvaluation`, shared by both): valid and unique names that are not a unit or `pi`, expressions that evaluate, the kind of value the unit asks for, and no parameter that depends on itself, directly or through others ("parameters depend on each other in a circle: a -> b -> a"). The unit follows the value as for `PARAM`: a length is kept in millimetres, an angle in degrees, and a plain number takes the unit the parameter has (none for a new one). The expression is kept as typed, so `pocket_w` follows `stock_w`.
+- **Self-contained.** The drawing's parameters may use each other and `pi`, never a global parameter, so a file always has what it needs; a global name is refused with a hint to add it to the drawing. On the command line both can be used, and a drawing parameter hides a global one with the same name.
+- **Dimensions follow.** A driving dimension whose value uses the drawing's parameters (`pocket_w`, `w/2`, `(stock_w - 2 * margin)`) keeps the expression in `Dimension.expression`. Mixing in a global parameter is refused; a value with only numbers or global parameters is read once, as before. A plain number in a length is in the drawing unit, in an angle in degrees. After every command that adds, changes or removes a parameter, every driving dimension with an expression gets the value its expression now gives (keeping the sign it has, so the geometry keeps its direction), and the solver moves the geometry, in the same transaction: `PAR SET stock_w 400mm` changes `pocket_w`, its dimensions and the geometry in one undo step. The message names what follows ("stock_w = 400 mm; pocket_w, dimension #15 follow"). A new value that a dimension cannot take (0 or less for a length, radius or diameter, more than 180° for an angle, an angle for a length), or that the other constraints cannot meet, is refused and nothing changes. Giving a dimension a number, or making it driven, ends the link.
+- **Delete.** A parameter that other parameters or dimensions use is refused, naming them; ERASE the dimension or change the parameters first.
+- **File.** Parameters are saved as `{"name", "unit", "expression"}` and dimensions with their `expression`. Validation (on every commit and on load) evaluates the parameters and every dimension expression, so a file with a circle of parameters, an unknown name or a wrong kind is refused as a whole. A save, load and save gives the same text, and the loaded drawing still follows its parameters.
+
+The global parameters stay as they were: values for typing, kept by the app in their own file, with no link from the drawing. Changing one never moves anything.
+
+The demo has a Drawing Parameters group: Plate Follows Its Parameters (a plate and pocket fully dimensioned with parameters; changing the stock width and the margin resizes and moves the pocket), Arm Length and Angle, Holes and Pitch (`pitch = hole_d * 4`), and Bad Input (a circle of parameters, a global name, deleting parameters in use, values a dimension cannot take, and `PAR LIST`).
 
 ### Phase 10. Annotation
 
