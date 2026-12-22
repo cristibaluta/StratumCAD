@@ -206,6 +206,15 @@ struct ContentView: View {
                     demoButton("Rename and Delete Layers") { DemoLayers().demoRenameAndDelete() }
                     demoButton("Bad Input (Layers)") { DemoLayers().demoBadInput() }
                 }
+                Section("Constraints") {
+                    demoButton("Horizontal and Vertical") { DemoConstraints().demoHorizontalVertical() }
+                    demoButton("Parallel and Perpendicular") { DemoConstraints().demoParallelPerpendicular() }
+                    demoButton("Tangent") { DemoConstraints().demoTangent() }
+                    demoButton("Coincident and Concentric") { DemoConstraints().demoCoincidentConcentric() }
+                    demoButton("Symmetric, Equal, Midpoint") { DemoConstraints().demoSymmetricEqualMidpoint() }
+                    demoButton("Fix") { DemoConstraints().demoFix() }
+                    demoButton("Conflicts (Constraints)") { DemoConstraints().demoConflicts() }
+                }
                 Section("Parameters") {
                     demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
                     demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }

@@ -1,8 +1,8 @@
 import XCTest
 import StratumCAD
 
-/// `TESTCONSTRAIN kind #a [#b] [#c] [value | DRIVEN value]`: stores one constraint, so step 9.1 can be tested
-/// before GEOMCONSTRAINT and DIMCONSTRAINT (steps 9.2 and 9.3) exist. Lengths in mm, angles in degrees.
+/// `TESTCONSTRAIN kind #a [#b] [#c] [value | DRIVEN value]`: stores any constraint as it is given, so the solver
+/// can be tested on its own, and on dimensions before DIMCONSTRAINT (step 9.3) exists. Lengths in mm, angles in degrees.
 struct TestConstrainCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(name: "TESTCONSTRAIN", summary: "Store a constraint (tests only)")
@@ -83,15 +83,17 @@ final class SolverTests: XCTestCase {
 
     // MARK: solving
 
-    func testHorizontalMovesBothEndsAsLittleAsPossible() async throws {
+    func testHorizontalTurnsTheLineAboutItsMiddle() async throws {
         // Points #2 #3, line #4, constraint #5.
         let session = makeSession()
         await run(session, "LINE 0,0 100,10")
         let result = await run(session, "TESTCONSTRAIN horizontal #4")
         XCTAssertEqual(result.createdIDs, [5])
+        // The ends move at right angles to the line, as little as they can: it turns about its middle.
         let a = await position(session, 2), b = await position(session, 3)
-        assertNear(a, 0, 5)
-        assertNear(b, 100, 5)
+        XCTAssertEqual(a.y, 5, accuracy: 1e-7)
+        XCTAssertEqual(b.y, 5, accuracy: 1e-7)
+        assertNear((a + b) / 2, 50, 5)
     }
 
     func testDrivingDistanceMovesTheGeometryAndUndoRestoresIt() async throws {
@@ -189,7 +191,7 @@ final class SolverTests: XCTestCase {
         await run(session, "TESTCONSTRAIN horizontal #4")
         let result = await refused(session, "TESTCONSTRAIN horizontal #4")
         XCTAssertEqual(result.conflicts, [5, 6])
-        XCTAssertTrue(texts(result).contains("not needed"), texts(result))
+        XCTAssertTrue(texts(result).contains("over-constrain"), texts(result))
     }
 
     func testUnsupportedReferenceIsRefused() async throws {

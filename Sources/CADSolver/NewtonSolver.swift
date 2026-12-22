@@ -290,7 +290,7 @@ extension CAD {
             if others.isEmpty {
                 message = "constraint #\(culprit) says the same thing twice; nothing was changed"
             } else {
-                message = "constraint #\(culprit) is not needed: \(names(others)) \(others.count == 1 ? "already fixes" : "already fix") what it fixes, so it would over-constrain the geometry; nothing was changed"
+                message = "constraint #\(culprit) would over-constrain the geometry: with \(names(others)) it fixes the same thing twice; nothing was changed"
             }
             throw SolverError(.redundant, constraints: set.sorted(), message: message)
         }

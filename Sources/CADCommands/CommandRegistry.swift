@@ -75,6 +75,7 @@ public struct CommandRegistry: Sendable {
         try! r.register(LinetypeCommand())
         try! r.register(ChpropCommand())
         try! r.register(ConstructionCommand())
+        try! r.register(GeomConstraintCommand())
         try! r.register(ParamCommand())
         try! r.register(ParamDeleteCommand())
         return r

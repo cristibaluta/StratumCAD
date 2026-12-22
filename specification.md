@@ -275,7 +275,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
-| Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
+| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
@@ -790,7 +790,7 @@ Needs the solver chosen in the solver track.
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | 9.1 ✅ | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
-| 9.2 | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
+| 9.2 ✅ | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
 | 9.3 | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
 | 9.4 | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
@@ -823,8 +823,8 @@ After every command that touches constrained geometry (points or entities added 
 | Constraint | References | Equations |
 | --- | --- | --- |
 | coincident | two points; a point and a line (on the infinite line), circle or arc | 2; 1 |
-| horizontal, vertical | a line, or two points | 1 |
-| parallel, perpendicular | two lines | 1 (sine or cosine of the angle) |
+| horizontal, vertical | a line (its angle, to the nearer direction, so it cannot shrink to nothing), or two points (y or x equal) | 1 |
+| parallel, perpendicular | two lines | 1 (the angle between them, to the nearer of 0 or 180, or of 90 or -90 degrees) |
 | tangent | a line and a circle or arc (on the side it is on now); two circles or arcs (outside or inside, whichever is nearer now) | 1 |
 | concentric | two circles or arcs | 2 |
 | equal | two lines (length), or two circles or arcs (radius) | 1 |
@@ -839,7 +839,31 @@ After every command that touches constrained geometry (points or entities added 
 
 `session.constraintAnalysis()` (or `snapshot.constraintAnalysis()`) gives `CAD.ConstraintAnalysis`. It has the degrees of freedom of the whole document: 2 per point and 1 per circle radius, less the rank of the equations, so a free rectangle has 8, one with horizontal and vertical sides has 4, and with a fixed corner and a width and height it has 0. It also has the status of every entity (`.fullyConstrained` when none of its points or its radius can move), the groups with their constraints, entities and degrees of freedom, and the unsupported constraints. An entity is fully constrained when each of its unknowns lies in the row space of the Jacobian.
 
-No command makes constraints until step 9.2 (GEOMCONSTRAINT). The tests register a test-only command that stores one, which is how the done-when is checked. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
+Step 9.1 was checked with a test-only command that stores any constraint (it is still used for dimensions until step 9.3); GEOMCONSTRAINT (step 9.2) is the command for users. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
+
+
+Step 9.2 is implemented, with its tests written and run (`GeomConstraintTests`). `GEOMCONSTRAINT` (`GC`) adds one geometric constraint per command, as one undo step:
+
+```text
+GC HORIZONTAL #4                  a line (H); or two points: GC H #4.start #9.end
+GC VERTICAL #4                    a line (V), or two points
+GC PARALLEL #4 #7                 two lines (PA)
+GC PERPENDICULAR #4 #7            two lines (P)
+GC TANGENT #4 #9                  a line and a circle or arc, or two circles or arcs (T)
+GC COINCIDENT #4.end #7.start     two points, or a point and a line, circle or arc it lies on (C)
+GC CONCENTRIC #9 #12              two circles or arcs (CON)
+GC COLLINEAR #4 #7                two lines on one infinite line (COL)
+GC SYMMETRIC #4.end #7.end #10    two points, symmetric about a line (S)
+GC EQUAL #4 #7                    two lines (length), or two circles or arcs (radius) (E)
+GC MIDPOINT #12 #4                a point at the middle of a line (MID)
+GC FIX #4.start                   a point, line, circle or arc stays where it is (F)
+```
+
+Points are written `#4.start`, `#4.end`, `#9.center`, or `#12` for a POINT object, and are stored as the ID of the model point. `.mid` is not a point of the model, so it is refused with a hint to use MIDPOINT. Lines, circles and arcs are stored by their entity ID, and a segment of a polyline or slot is named by its own ID. A polyline path, a spline (constrain its fit points instead), a raw record, the wrong kinds of reference for the type (each type lists what it takes), an object named twice, and two references to what is already one shared point are refused, pointing at the token. Objects on a locked layer, and points that such objects use, cannot be constrained, because constraining moves them.
+
+After the constraint is stored, the solver of step 9.1 moves the geometry as little as it can: a line made horizontal turns about its middle, and circles made tangent to a fixed line move onto it. A constraint that conflicts is refused, naming the smallest set it conflicts with ("the constraints #8 and #10 conflict"). So is one that would over-constrain the geometry by fixing something already fixed (a second HORIZONTAL, a HORIZONTAL on a line that PARALLEL already holds level, or FIX on a whole line that is already horizontal). In both cases nothing changes. ERASE removes the constraints of what it erases, and undo removes a constraint together with the moves it caused. Constraints are saved in the native file as `{"id", "type", "refs"}` and come back unchanged; the tests save, load and save again for each type, and check the geometry still meets it. Constraints are not drawn yet; the app can list them from the snapshot.
+
+The demo has a Constraints group: Horizontal and Vertical (a loose quadrilateral becomes a rectangle), Parallel and Perpendicular, Tangent, Coincident and Concentric, Symmetric, Equal, Midpoint, Fix (MOVE cannot move the fixed corner), and Conflicts.
 
 ### Phase 10. Annotation
 

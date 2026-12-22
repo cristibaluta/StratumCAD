@@ -257,6 +257,18 @@ struct EquationSystem {
                 throw fail(c, "two points, or a point and a line, circle or arc")
             }
 
+        case (.horizontal, 1), (.vertical, 1):
+            // A line: its angle, so the line keeps its length and cannot satisfy the constraint by shrinking
+            // to nothing. It turns to the nearer of the two directions.
+            guard case let .line(l, _) = refs[0] else {
+                throw fail(c, "a line or two points")
+            }
+            let axis: SIMD2<Double> = c.kind == .horizontal ? SIMD2(1, 0) : SIMD2(0, 1)
+            let target = Self.nearest(Self.angle(from: axis, to: l.direction(start)), [0, Double.pi])
+            eq(id, l.variables) { x in
+                CAD.signedAngle(Self.angle(from: axis, to: l.direction(x)) - target)
+            }
+
         case (.horizontal, _), (.vertical, _):
             let horizontal = c.kind == .horizontal
             let (p, q) = try pair(c, refs)
@@ -265,14 +277,15 @@ struct EquationSystem {
             }
 
         case (.parallel, 2), (.perpendicular, 2):
+            // The angle between the lines, which has a slope everywhere (a sine or cosine would be flat at
+            // the start when two parallel lines are made perpendicular). The nearer target is kept.
             guard case let .line(l1, _) = refs[0], case let .line(l2, _) = refs[1] else {
                 throw fail(c, "two lines")
             }
-            let parallel = c.kind == .parallel
+            let targets = c.kind == .parallel ? [0, Double.pi] : [Double.pi / 2, -Double.pi / 2]
+            let target = Self.nearest(Self.angle(from: l1.direction(start), to: l2.direction(start)), targets)
             eq(id, l1.variables + l2.variables) { x in
-                let d1 = l1.direction(x), d2 = l2.direction(x)
-                let scale = Swift.max(d1.length * d2.length, 1e-300)
-                return (parallel ? d1.cross(d2) : d1.dot(d2)) / scale
+                CAD.signedAngle(Self.angle(from: l1.direction(x), to: l2.direction(x)) - target)
             }
 
         case (.tangent, 2):
@@ -348,6 +361,16 @@ struct EquationSystem {
         default:
             throw fail(c, "\(c.kind.allowedRefCounts) references")
         }
+    }
+
+    /// The signed angle from `a` to `b`, in (-π, π].
+    static func angle(from a: SIMD2<Double>, to b: SIMD2<Double>) -> Double {
+        atan2(a.cross(b), a.dot(b))
+    }
+
+    /// The target nearest to `angle` (a target of π also stands for -π).
+    static func nearest(_ angle: Double, _ targets: [Double]) -> Double {
+        targets.min { abs(CAD.signedAngle(angle - $0)) < abs(CAD.signedAngle(angle - $1)) } ?? 0
     }
 
     /// Two points for HORIZONTAL and VERTICAL: the ends of one line, or two points.
