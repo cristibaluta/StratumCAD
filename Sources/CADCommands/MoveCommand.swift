@@ -14,6 +14,11 @@ import CADModel
 /// Objects that share a point stay together when they are moved together. A point that an object that is
 /// not moved also uses is not dragged along: the moved objects get a copy of it, so they come away from
 /// the others instead of stretching them. Locked layers cannot be moved.
+///
+/// Constraints (step 9.6): constraints inside the selection go along with it (after a quarter turn a
+/// horizontal constraint becomes vertical, and a signed distance or angle takes its new sign). A constraint
+/// that holds the objects where they were (FIXED, or one to an object that cannot follow) is named and nothing
+/// is changed, unless the command ends with `RELEASE`, which removes it.
 struct MoveCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -21,7 +26,9 @@ struct MoveCommand: CADCommand {
             arguments: [
                 .init(name: "object", prompt: "Select objects:", kind: .reference, repeats: true),
                 .init(name: "base point", prompt: "Specify base point:", kind: .point),
-                .init(name: "second point", prompt: "Specify second point:", kind: .point)
+                .init(name: "second point", prompt: "Specify second point:", kind: .point),
+                .init(name: "release", prompt: "Remove constraints that block the change [RELEASE]?", kind: .keyword,
+                      isRequired: false, options: [.init(keyword: "RELEASE", label: "Remove the constraints that block it")])
             ])
     }
 
@@ -29,13 +36,15 @@ struct MoveCommand: CADCommand {
         let document = tx.document
 
         var cursor = invocation.cursor()
-        let count = ObjectSet.leadingCount(in: cursor, reserving: 2)
+        let release = ConstraintPolicy.endsWithRelease(cursor)
+        let count = ObjectSet.leadingCount(in: cursor, reserving: release ? 3 : 2)
         guard count > 0 else {
             throw cursor.error("MOVE needs objects, a base point and a second point, such as MOVE #4 0,0 @10,0")
         }
         let objects = try ObjectSet.read(count: count, from: &cursor, command: "MOVE", document: document)
         let base = try cursor.point("base point", base: nil, in: document)
         let second = try cursor.point("second point", base: base.position, in: document)
+        _ = cursor.takeWord(ConstraintPolicy.releaseWords)
         try cursor.expectEnd()
         try objects.rejectLocked(in: document)
         try objects.rejectRaw(command: "MOVE", in: document)
@@ -46,9 +55,14 @@ struct MoveCommand: CADCommand {
         }
 
         // Points that something that stays also uses are copied, not dragged.
-        try objects.apply(.translation(delta), in: &tx)
+        let notes = try objects.apply(.translation(delta),
+                                      keepingConstraintsWith: invocation.solver,
+                                      release: release,
+                                      verb: "moved",
+                                      in: &tx)
 
         let n = objects.entities.count
-        return CommandOutput(messages: ["Moved \(n) object\(n == 1 ? "" : "s") by \(CommandText.point(delta))"])
+        let message = "Moved \(n) object\(n == 1 ? "" : "s") by \(CommandText.point(delta))"
+        return CommandOutput(messages: [([message] + notes).joined(separator: "; ")])
     }
 }

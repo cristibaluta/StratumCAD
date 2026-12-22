@@ -252,10 +252,13 @@ final class GeomConstraintTests: XCTestCase {
         try await constrain(session, "GC FIX #4.start", kind: .fixed) { d in
             XCTAssertEqual(self.p(d, 2), SIMD2(0, 0))
         }
-        await run(session, "MOVE #4 0,0 @20,30")
+        // Step 9.6: the fixed point blocks the move, so MOVE names it and changes nothing.
+        let result = await refused(session, "MOVE #4 0,0 @20,30")
+        XCTAssertTrue(texts(result).contains("#5 (fixed)"), texts(result))
+        XCTAssertTrue(texts(result).contains("RELEASE"), texts(result))
         let d = await session.snapshot().document
         XCTAssertEqual(p(d, 2).distance(to: SIMD2(0, 0)), 0, accuracy: eps)
-        XCTAssertEqual(p(d, 3).distance(to: SIMD2(120, 30)), 0, accuracy: eps)
+        XCTAssertEqual(p(d, 3).distance(to: SIMD2(100, 0)), 0, accuracy: eps)
     }
 
     // MARK: conflicts, undo and bad input

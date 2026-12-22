@@ -16,34 +16,13 @@ enum InferenceStep {
             return []
         }
 
-        var all = tx
-        var items: [InferredItem] = []
-        do {
-            for c in wanted {
-                let id = all.allocateID()
-                try all.apply(.addConstraint(id: id, c.constraint))
-                items.append(InferredItem(id: id, source: c.source, constraint: c.constraint))
-            }
-            try SolveStep.run(solver, before: before, in: &all)
-            tx = all
-            return items
-        } catch {
-            items = []
+        let ids = ConstraintPolicy.addSkippingRefused(wanted.map(\.constraint),
+                                                      solver: solver,
+                                                      before: before,
+                                                      in: &tx)
+        return zip(wanted, ids).compactMap { c, id in
+            id.map { InferredItem(id: $0, source: c.source, constraint: c.constraint) }
         }
-
-        for c in wanted {
-            var trial = tx
-            let id = trial.allocateID()
-            do {
-                try trial.apply(.addConstraint(id: id, c.constraint))
-                try SolveStep.run(solver, before: before, in: &trial)
-            } catch {
-                continue
-            }
-            tx = trial
-            items.append(InferredItem(id: id, source: c.source, constraint: c.constraint))
-        }
-        return items
     }
 
     /// `Inferred: #10 horizontal, #14 horizontal distance 120`, or nil when nothing was inferred.

@@ -15,6 +15,10 @@ import CADModel
 /// Objects that are copied together keep sharing their points, and a copied polyline keeps its path
 /// record. The copies are on the same layer, with the same color, linetype and lineweight. Locked layers
 /// cannot be copied.
+///
+/// Constraints (step 9.6): each copy gets copies of the constraints inside the selection that hold on it,
+/// read the other way round where needed (a quarter turn makes a horizontal copy vertical); FIXED is not
+/// copied, so the copies can be placed.
 struct CopyCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(

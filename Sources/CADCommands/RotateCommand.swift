@@ -14,6 +14,11 @@ import CADModel
 /// Objects that share a point stay together when they are turned together. A point that an object that is not
 /// turned also uses is not dragged along: the turned objects get a copy of it, so they come away from the
 /// others instead of stretching them. Locked layers cannot be turned.
+///
+/// Constraints (step 9.6): constraints inside the selection go along with it (after a quarter turn a
+/// horizontal constraint becomes vertical, and a signed distance or angle takes its new sign). A constraint
+/// that holds the objects where they were (FIXED, or one to an object that cannot follow) is named and nothing
+/// is changed, unless the command ends with `RELEASE`, which removes it.
 struct RotateCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -21,7 +26,9 @@ struct RotateCommand: CADCommand {
             arguments: [
                 .init(name: "object", prompt: "Select objects:", kind: .reference, repeats: true),
                 .init(name: "base point", prompt: "Specify base point:", kind: .point),
-                .init(name: "angle", prompt: "Specify rotation angle:", kind: .angle)
+                .init(name: "angle", prompt: "Specify rotation angle:", kind: .angle),
+                .init(name: "release", prompt: "Remove constraints that block the change [RELEASE]?", kind: .keyword,
+                      isRequired: false, options: [.init(keyword: "RELEASE", label: "Remove the constraints that block it")])
             ])
     }
 
@@ -29,7 +36,8 @@ struct RotateCommand: CADCommand {
         let document = tx.document
 
         var cursor = invocation.cursor()
-        let count = ObjectSet.leadingCount(in: cursor, reserving: 2)
+        let release = ConstraintPolicy.endsWithRelease(cursor)
+        let count = ObjectSet.leadingCount(in: cursor, reserving: release ? 3 : 2)
         guard count > 0 else {
             throw cursor.error("ROTATE needs objects, a base point and an angle, such as ROTATE #4 0,0 45")
         }
@@ -37,6 +45,7 @@ struct RotateCommand: CADCommand {
         let base = try cursor.point("base point", base: nil, in: document)
         let angleToken = cursor.peek()?.token
         let angle = try cursor.angleDegrees("angle")
+        _ = cursor.takeWord(ConstraintPolicy.releaseWords)
         try cursor.expectEnd()
         try objects.rejectLocked(in: document)
         try objects.rejectRaw(command: "ROTATE", in: document)
@@ -45,11 +54,15 @@ struct RotateCommand: CADCommand {
             throw cursor.error("a turn of \(NumberText.format(angle)) degrees would change nothing", at: angleToken)
         }
 
-        try objects.apply(.rotation(about: base.position, degrees: angle), in: &tx)
+        let notes = try objects.apply(.rotation(about: base.position, degrees: angle),
+                                      keepingConstraintsWith: invocation.solver,
+                                      release: release,
+                                      verb: "rotated",
+                                      in: &tx)
 
         let n = objects.entities.count
-        return CommandOutput(messages: [
-            "Rotated \(n) object\(n == 1 ? "" : "s") by \(NumberText.format(angle)) degrees about \(CommandText.point(base.position))"
-        ])
+        let message = "Rotated \(n) object\(n == 1 ? "" : "s") by \(NumberText.format(angle)) degrees about "
+            + CommandText.point(base.position)
+        return CommandOutput(messages: [([message] + notes).joined(separator: "; ")])
     }
 }

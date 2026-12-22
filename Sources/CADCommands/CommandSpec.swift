@@ -1,4 +1,5 @@
 import CADModel
+import CADSolver
 
 /// Describes a command's arguments, in order, so an app can build step-by-step input
 /// (prompts, clickable options) without copying command logic. When all arguments are known,
@@ -88,13 +89,17 @@ public struct Invocation: Sendable {
     public let parsed: ParsedCommand
     public let defaultUnit: CAD.LengthUnit
     public let parameters: CAD.GlobalParameters
+    /// The session's solver, for the modify commands that try a change before making it (step 9.6).
+    public let solver: any ConstraintSolver
 
     public init(parsed: ParsedCommand,
                 defaultUnit: CAD.LengthUnit,
-                parameters: CAD.GlobalParameters = CAD.GlobalParameters()) {
+                parameters: CAD.GlobalParameters = CAD.GlobalParameters(),
+                solver: any ConstraintSolver = CAD.NewtonSolver()) {
         self.parsed = parsed
         self.defaultUnit = defaultUnit
         self.parameters = parameters
+        self.solver = solver
     }
 
     public func cursor() -> ArgumentCursor {

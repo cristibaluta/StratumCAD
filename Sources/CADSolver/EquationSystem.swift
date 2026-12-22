@@ -67,6 +67,28 @@ struct EquationSystem {
         }
     }
 
+    /// An empty system over `document`, for `residual(of:)`. FIXED is judged against `previous`.
+    init(checking document: CAD.Document, previous: CAD.Document?) {
+        self.document = document
+        self.previous = previous
+    }
+
+    /// The largest residual of the equations of `c` on the geometry as it is now: 0 when it holds. Driven
+    /// dimensions make no equations, so they always hold.
+    mutating func residual(of c: CAD.Constraint) throws -> Double {
+        let first = equations.count
+        do {
+            try add(0, c)
+        } catch let error as BuildError {
+            throw CAD.ModelError(.invalidConstraint, error.message)
+        }
+        var worst = 0.0
+        for e in equations[first...] {
+            worst = Swift.max(worst, abs(e.f(start)))
+        }
+        return worst
+    }
+
     init(_ document: CAD.Document, previous: CAD.Document? = nil) {
         self.document = document
         self.previous = previous
@@ -312,6 +334,17 @@ struct EquationSystem {
         case (.tangent, 2):
             switch (refs[0], refs[1]) {
             case let (.line(l, _), .round(r)), let (.round(r), .line(l, _)):
+                // An arc that ends on a point of the line (a fillet): its center lies on the normal through
+                // that point. (The distance form below has no slope there: the distance from the center to
+                // the line can never exceed the radius when the arc's end is on the line.)
+                let lineEnds = [l.a.id, l.b.id]
+                if let shared = [r.start, r.end].compactMap({ $0 }).first(where: { lineEnds.contains($0.id) }) {
+                    eq(id, l.variables + r.center.variables + shared.variables) { x in
+                        let d = l.direction(x)
+                        return d.dot(r.center.at(x) - shared.at(x)) / Swift.max(d.length, 1e-300)
+                    }
+                    break
+                }
                 // Stay on the side of the line the circle is on now.
                 let side: Double = l.signedDistance(r.center.at(start), start) < 0 ? -1 : 1
                 eq(id, l.variables + r.variables) { x in

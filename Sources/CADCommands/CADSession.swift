@@ -437,7 +437,7 @@ public actor CADSession {
         guard let command = registry.command(named: parsed.name.text) else {
             throw CommandError("unknown command \"\(parsed.name.text)\"", range: parsed.name.range)
         }
-        return (command, Invocation(parsed: parsed, defaultUnit: units, parameters: parameters))
+        return (command, Invocation(parsed: parsed, defaultUnit: units, parameters: parameters, solver: solver))
     }
 
     private static func message(for error: Error) -> CommandMessage {

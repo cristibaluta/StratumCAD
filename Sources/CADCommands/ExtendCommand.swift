@@ -1,5 +1,6 @@
 import Foundation
 import CADModel
+import CADSolver
 
 /// `EXTEND` (`EX`): lengthens a line or arc at one end until it meets a boundary edge.
 ///
@@ -23,8 +24,11 @@ import CADModel
 ///
 /// The new end is a new point on the edge; the old end point goes when nothing else uses it, and stays
 /// when another object shares it (the corner of a rectangle), so the others are not dragged along. The
-/// object keeps its ID and nothing else is made, so `createdIDs` is empty. The constraint policy of the
-/// specification (constrain the new end to the edge) arrives with phase 9. One `EXTEND` is one undo step.
+/// object keeps its ID and nothing else is made, so `createdIDs` is empty. One `EXTEND` is one undo step.
+///
+/// Constraints (step 9.6): the new end is held on the edge with COINCIDENT; constraints on the old end go
+/// with it, and constraints on the object that no longer hold (its length) are removed, which the message
+/// says. The others stay.
 struct ExtendCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -49,9 +53,10 @@ struct ExtendCommand: CADCommand {
                                            command: "EXTEND",
                                            example: "EXTEND #4 #6 55,0",
                                            document: tx.document)
+        let before = tx.document
         var messages: [String] = []
         for target in input.targets {
-            let message = try extend(target, edges: input.edges, in: &tx)
+            let message = try extend(target, edges: input.edges, solver: invocation.solver, before: before, in: &tx)
             messages.append(message)
         }
         return CommandOutput(messages: messages)
@@ -61,6 +66,8 @@ struct ExtendCommand: CADCommand {
 
     private func extend(_ target: BoundaryInput.Target,
                         edges: BoundaryEdges,
+                        solver: any ConstraintSolver,
+                        before: CAD.Document,
                         in tx: inout CAD.Transaction) throws -> String {
         let document = tx.document
         let space = document.modelSpace
@@ -173,7 +180,14 @@ struct ExtendCommand: CADCommand {
             break
         }
         try tx.apply(.setEntity(id: id, changed))
-        try tx.removeUnusedPoints([fromEnd ? ends.end : ends.start])
+        let gone = tx.document
+        var removed = try ConstraintPolicy.removeBroken(on: [id], in: &tx)
+        removed += try tx.removeUnusedPoints([fromEnd ? ends.end : ends.start])
+        ConstraintPolicy.addSkippingRefused([CAD.Constraint(.coincident, refs: [new, meet.edge])],
+                                            solver: solver,
+                                            before: before,
+                                            in: &tx)
         return "Extended the \(endName) of #\(id) to #\(meet.edge)"
+            + ConstraintPolicy.removedNote(removed.sorted(), in: gone)
     }
 }

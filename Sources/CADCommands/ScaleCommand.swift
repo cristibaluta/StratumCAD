@@ -14,6 +14,11 @@ import CADModel
 ///
 /// Objects that share a point stay together when they are scaled together. A point that an object that is not
 /// scaled also uses is not dragged along: the scaled objects get a copy of it. Locked layers cannot be scaled.
+///
+/// Constraints (step 9.6): constraints inside the selection go along, and their lengths are scaled with the
+/// objects. A length that follows parameters would become a plain number, so it is named and nothing is
+/// changed unless the command ends with `RELEASE`. Constraints that hold the objects where they were are
+/// handled as in MOVE.
 struct ScaleCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -21,7 +26,9 @@ struct ScaleCommand: CADCommand {
             arguments: [
                 .init(name: "object", prompt: "Select objects:", kind: .reference, repeats: true),
                 .init(name: "base point", prompt: "Specify base point:", kind: .point),
-                .init(name: "factor", prompt: "Specify scale factor:", kind: .number)
+                .init(name: "factor", prompt: "Specify scale factor:", kind: .number),
+                .init(name: "release", prompt: "Remove constraints that block the change [RELEASE]?", kind: .keyword,
+                      isRequired: false, options: [.init(keyword: "RELEASE", label: "Remove the constraints that block it")])
             ])
     }
 
@@ -29,7 +36,8 @@ struct ScaleCommand: CADCommand {
         let document = tx.document
 
         var cursor = invocation.cursor()
-        let count = ObjectSet.leadingCount(in: cursor, reserving: 2)
+        let release = ConstraintPolicy.endsWithRelease(cursor)
+        let count = ObjectSet.leadingCount(in: cursor, reserving: release ? 3 : 2)
         guard count > 0 else {
             throw cursor.error("SCALE needs objects, a base point and a factor, such as SCALE #4 0,0 2")
         }
@@ -37,6 +45,7 @@ struct ScaleCommand: CADCommand {
         let base = try cursor.point("base point", base: nil, in: document)
         let factorToken = cursor.peek()?.token
         let factor = try cursor.number("scale factor")
+        _ = cursor.takeWord(ConstraintPolicy.releaseWords)
         try cursor.expectEnd()
         try objects.rejectLocked(in: document)
         try objects.rejectRaw(command: "SCALE", in: document)
@@ -48,11 +57,15 @@ struct ScaleCommand: CADCommand {
             throw cursor.error("a scale factor of 1 would change nothing", at: factorToken)
         }
 
-        try objects.apply(.scaling(about: base.position, by: factor), in: &tx)
+        let notes = try objects.apply(.scaling(about: base.position, by: factor),
+                                      keepingConstraintsWith: invocation.solver,
+                                      release: release,
+                                      verb: "scaled",
+                                      in: &tx)
 
         let n = objects.entities.count
-        return CommandOutput(messages: [
-            "Scaled \(n) object\(n == 1 ? "" : "s") by \(NumberText.format(factor)) about \(CommandText.point(base.position))"
-        ])
+        let message = "Scaled \(n) object\(n == 1 ? "" : "s") by \(NumberText.format(factor)) about "
+            + CommandText.point(base.position)
+        return CommandOutput(messages: [([message] + notes).joined(separator: "; ")])
     }
 }

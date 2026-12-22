@@ -22,8 +22,12 @@ import CADModel
 /// The ends that change are new points: an old end that no object and no constraint uses any more is removed,
 /// and one that another object shares stays with it (the corner of a rectangle that is rounded goes, since both
 /// of its lines moved off it). IDs come out in a fixed order: the two points where the arc touches the lines, the
-/// center, then the arc. The constraint policy of the specification (tangent constraints and a driving radius)
-/// arrives with phase 9. One `FILLET` is one undo step.
+/// center, then the arc. One `FILLET` is one undo step.
+///
+/// Constraints (step 9.6): the arc shares its end points with the lines and gets TANGENT to each line and a
+/// driving RADIUS, so editing the radius moves the ends along the lines. Constraints on the lines that no
+/// longer hold (their lengths) are removed, which the message says. Those the solver refuses are left out:
+/// when both lines are fixed the first tangency already decides the arc.
 struct FilletCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -70,8 +74,9 @@ struct FilletCommand: CADCommand {
         let corner = try Corner(a, b, tolerances: tolerances)
 
         if radius == 0 {
-            try tx.makeSharpCorner(a, b, corner: corner)
-            return CommandOutput(messages: ["Joined #\(a.id) and #\(b.id) in a sharp corner"])
+            let old = try tx.makeSharpCorner(a, b, corner: corner)
+            let note = try tx.finishCorner(a, b, oldEnds: old, adding: [], solver: invocation.solver, before: document)
+            return CommandOutput(messages: ["Joined #\(a.id) and #\(b.id) in a sharp corner" + note])
         }
 
         let half = corner.angle / 2
@@ -102,10 +107,17 @@ struct FilletCommand: CADCommand {
         arc.curve = .arc(center: centerID, start: pointA, end: pointB, ccw: isCounterClockwise)
         let arcID = tx.allocateID()
         try tx.apply(.addEntity(id: arcID, arc))
-        try tx.removeUnusedPoints([oldA, oldB])
+        let size = CAD.Constraint.Dimension(value: radius, labelPosition: center - inward * radius)
+        let note = try tx.finishCorner(a, b,
+                                       oldEnds: [oldA, oldB],
+                                       adding: [CAD.Constraint(.tangent, refs: [a.id, arcID]),
+                                                CAD.Constraint(.tangent, refs: [b.id, arcID]),
+                                                CAD.Constraint(.radius, refs: [arcID], dimension: size)],
+                                       solver: invocation.solver,
+                                       before: document)
 
         return CommandOutput(messages: ["Rounded the corner of #\(a.id) and #\(b.id) with radius "
-                                        + "\(NumberText.format(radius)), made #\(arcID)"],
+                                        + "\(NumberText.format(radius)), made #\(arcID)" + note],
                              createdIDs: [arcID])
     }
 }

@@ -296,8 +296,8 @@ final class SolverTests: XCTestCase {
     }
 
     func testCommandsOnConstrainedGeometryAreSolved() async throws {
-        // A circle with a driving radius: SCALE tries to double it, and the solver holds the radius to its
-        // dimension. A fixed center cannot follow a MOVE either. (The policies of step 9.6 will refine this.)
+        // A circle with a driving radius: SCALE doubles the circle and its dimension (step 9.6). A fixed
+        // center blocks a MOVE, which is refused.
         let session = makeSession()
         await run(session, "CIRCLE 0,0 10")
         await run(session, "TESTCONSTRAIN radius #3 10")
@@ -306,9 +306,12 @@ final class SolverTests: XCTestCase {
         guard case let .circle(_, radius)? = scaled else {
             return XCTFail("expected the circle")
         }
-        XCTAssertEqual(radius, 10, accuracy: 1e-7)
+        XCTAssertEqual(radius, 20, accuracy: 1e-7)
+        let dimension = await session.snapshot().document.modelSpace.constraints[4]?.dimension?.value
+        XCTAssertEqual(dimension ?? 0, 20, accuracy: 1e-7)
         await run(session, "TESTCONSTRAIN fixed #2")
-        await run(session, "MOVE #3 0,0 @30,0")
+        let move = await session.execute("MOVE #3 0,0 @30,0")
+        XCTAssertFalse(move.succeeded)
         let center = await position(session, 2)
         assertNear(center, 0, 0)
     }

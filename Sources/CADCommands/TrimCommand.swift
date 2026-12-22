@@ -1,5 +1,6 @@
 import Foundation
 import CADModel
+import CADSolver
 
 /// `TRIM` (`TR`): cuts away the part of an object that lies between boundary edges, on the side of a point.
 ///
@@ -25,9 +26,14 @@ import CADModel
 ///
 /// The new end points are new points; an old end point that nothing else uses goes, one that another object
 /// shares (the corner of a rectangle) stays with that object. IDs come out in a fixed order: the new points
-/// in the order along the object, then the new piece of a split. `createdIDs` lists the new piece. The
-/// constraint policy of the specification (keep the constraints on what is left, constrain the new ends to
-/// the edge) arrives with phase 9. One `TRIM` is one undo step.
+/// in the order along the object, then the new piece of a split. `createdIDs` lists the new piece. One
+/// `TRIM` is one undo step.
+///
+/// Constraints (step 9.6): each new end is held on its edge with COINCIDENT, and the two pieces of a split
+/// line stay COLLINEAR (the pieces of an arc share its center), and the second piece gets copies of the
+/// constraints of the original that hold on it, except FIXED. Constraints on what is left that still hold
+/// stay; those that no longer hold (a length that was cut) are removed, which the message says. Those the
+/// solver refuses (already implied) are left out.
 struct TrimCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -52,10 +58,11 @@ struct TrimCommand: CADCommand {
                                            command: "TRIM",
                                            example: "TRIM #4 #6 10,5",
                                            document: tx.document)
+        let before = tx.document
         var messages: [String] = []
         var created: [CAD.ID] = []
         for target in input.targets {
-            let result = try trim(target, edges: input.edges, in: &tx)
+            let result = try trim(target, edges: input.edges, solver: invocation.solver, before: before, in: &tx)
             messages.append(result.message)
             created.append(contentsOf: result.created)
         }
@@ -66,6 +73,8 @@ struct TrimCommand: CADCommand {
 
     private func trim(_ target: BoundaryInput.Target,
                       edges: BoundaryEdges,
+                      solver: any ConstraintSolver,
+                      before: CAD.Document,
                       in tx: inout CAD.Transaction) throws -> (message: String, created: [CAD.ID]) {
         let document = tx.document
         let space = document.modelSpace
@@ -95,38 +104,53 @@ struct TrimCommand: CADCommand {
         guard !list.isEmpty else {
             throw CommandError("there is no boundary edge to trim #\(id) at", range: range)
         }
-        var cuts: [Double] = []
+        // Each crossing with the edge that makes it, for the constraint that keeps the new end there.
+        var cuts: [(parameter: Double, edge: CAD.ID)] = []
         for edge in list {
             guard let found = shape.intersections(with: edge.shape, tolerances: tolerances) else {
                 continue
             }
             for hit in found.points {
-                cuts.append(hit.parameterA)
+                cuts.append((hit.parameterA, edge.id))
             }
             for overlap in found.overlaps {
-                cuts.append(overlap.startParameterA)
-                cuts.append(overlap.endParameterA)
+                cuts.append((overlap.startParameterA, edge.id))
+                cuts.append((overlap.endParameterA, edge.id))
             }
         }
+        cuts.sort { $0.parameter < $1.parameter || ($0.parameter == $1.parameter && $0.edge < $1.edge) }
         let pickParameter = shape.nearest(to: target.pick).parameter
         let slack = tolerances.join / shape.length
 
-        func addPoint(at parameter: Double, in tx: inout CAD.Transaction) throws -> CAD.ID {
+        // The new ends, each with the edge it lies on.
+        var ends: [(point: CAD.ID, edge: CAD.ID)] = []
+        func addPoint(at cut: (parameter: Double, edge: CAD.ID), in tx: inout CAD.Transaction) throws -> CAD.ID {
             let new = tx.allocateID()
-            try tx.apply(.addPoint(id: new, CAD.Point(shape.point(at: parameter))))
+            try tx.apply(.addPoint(id: new, CAD.Point(shape.point(at: cut.parameter))))
+            ends.append((new, cut.edge))
             return new
+        }
+        func keepConstraints(extra: [CAD.Constraint], unused: [CAD.ID], in tx: inout CAD.Transaction) throws -> String {
+            let gone = tx.document
+            var removed = try ConstraintPolicy.removeBroken(on: [id], in: &tx)
+            removed += try tx.removeUnusedPoints(unused)
+            let wanted = ends.map { CAD.Constraint(.coincident, refs: [$0.point, $0.edge]) } + extra
+            ConstraintPolicy.addSkippingRefused(wanted, solver: solver, before: before, in: &tx)
+            return ConstraintPolicy.removedNote(removed.sorted(), in: gone)
         }
 
         if case let .circle(center, _) = entity.curve {
             // The crossings, once each, as parameters in [0, 1).
-            var around: [Double] = []
-            for cut in cuts.map({ $0 - $0.rounded(.down) }).sorted() {
-                if let last = around.last, cut - last <= slack {
+            var around: [(parameter: Double, edge: CAD.ID)] = []
+            for cut in cuts.map({ ($0.parameter - $0.parameter.rounded(.down), $0.edge) })
+                .sorted(by: { $0.0 < $1.0 }) {
+                if let last = around.last, cut.0 - last.parameter <= slack {
                     continue
                 }
                 around.append(cut)
             }
-            if around.count >= 2, let first = around.first, let last = around.last, first + 1 - last <= slack {
+            if around.count >= 2, let first = around.first, let last = around.last,
+               first.parameter + 1 - last.parameter <= slack {
                 around.removeLast()
             }
             guard around.count >= 2 else {
@@ -134,23 +158,24 @@ struct TrimCommand: CADCommand {
                                    + "#\(id) has \(around.count)", range: range)
             }
             // The part that goes runs counter-clockwise from the last crossing before the pick to the next.
-            var before = around.count - 1
-            for (index, cut) in around.enumerated() where cut <= pickParameter {
-                before = index
+            var beforePick = around.count - 1
+            for (index, cut) in around.enumerated() where cut.parameter <= pickParameter {
+                beforePick = index
             }
-            let after = (before + 1) % around.count
+            let after = (beforePick + 1) % around.count
             let start = try addPoint(at: around[after], in: &tx)
-            let end = try addPoint(at: around[before], in: &tx)
+            let end = try addPoint(at: around[beforePick], in: &tx)
             var changed = entity
             changed.curve = .arc(center: center, start: start, end: end, ccw: true)
             try tx.apply(.setEntity(id: id, changed))
-            return ("Trimmed the circle #\(id) into an arc", [])
+            let note = try keepConstraints(extra: [], unused: [], in: &tx)
+            return ("Trimmed the circle #\(id) into an arc" + note, [])
         }
 
         // A line or arc: the crossings strictly inside it, once each.
-        var inner: [Double] = []
-        for cut in cuts.sorted() where cut > slack && cut < 1 - slack {
-            if let last = inner.last, cut - last <= slack {
+        var inner: [(parameter: Double, edge: CAD.ID)] = []
+        for cut in cuts where cut.parameter > slack && cut.parameter < 1 - slack {
+            if let last = inner.last, cut.parameter - last.parameter <= slack {
                 continue
             }
             inner.append(cut)
@@ -159,12 +184,12 @@ struct TrimCommand: CADCommand {
             throw CommandError("#\(id) does not cross any boundary edge, so there is nothing to trim it at",
                                range: range)
         }
-        let ends: (start: CAD.ID, end: CAD.ID)
+        let old: (start: CAD.ID, end: CAD.ID)
         switch entity.curve {
         case let .line(s, e):
-            ends = (s, e)
+            old = (s, e)
         case let .arc(_, s, e, _):
-            ends = (s, e)
+            old = (s, e)
         default:
             throw CommandError("#\(id) cannot be trimmed", range: range)
         }
@@ -176,39 +201,67 @@ struct TrimCommand: CADCommand {
         }
 
         // The part that goes lies between two neighbouring bounds of 0, the crossings and 1.
-        let index = inner.filter { $0 < pickParameter }.count
-        let low = index == 0 ? 0.0 : inner[index - 1]
-        let high = index == inner.count ? 1.0 : inner[index]
+        let index = inner.filter { $0.parameter < pickParameter }.count
 
         var changed = entity
         var created: [CAD.ID] = []
         var unused: [CAD.ID] = []
         let message: String
+        var extra: [CAD.Constraint] = []
         if index == 0 {
-            let new = try addPoint(at: high, in: &tx)
-            changed.curve = piece(new, ends.end)
+            let new = try addPoint(at: inner[index], in: &tx)
+            changed.curve = piece(new, old.end)
             try tx.apply(.setEntity(id: id, changed))
-            unused.append(ends.start)
+            unused.append(old.start)
             message = "Trimmed #\(id) at its start"
         } else if index == inner.count {
-            let new = try addPoint(at: low, in: &tx)
-            changed.curve = piece(ends.start, new)
+            let new = try addPoint(at: inner[index - 1], in: &tx)
+            changed.curve = piece(old.start, new)
             try tx.apply(.setEntity(id: id, changed))
-            unused.append(ends.end)
+            unused.append(old.end)
             message = "Trimmed #\(id) at its end"
         } else {
-            let first = try addPoint(at: low, in: &tx)
-            let second = try addPoint(at: high, in: &tx)
-            changed.curve = piece(ends.start, first)
+            let first = try addPoint(at: inner[index - 1], in: &tx)
+            let second = try addPoint(at: inner[index], in: &tx)
+            changed.curve = piece(old.start, first)
             try tx.apply(.setEntity(id: id, changed))
             var rest = entity
-            rest.curve = piece(second, ends.end)
+            rest.curve = piece(second, old.end)
             let restID = tx.allocateID()
             try tx.apply(.addEntity(id: restID, rest))
             created.append(restID)
             message = "Trimmed #\(id) in the middle: it is split into #\(id) and #\(restID)"
+            var isLine = false
+            if case .line = changed.curve {
+                isLine = true
+            }
+            extra = Self.splitConstraints(of: id, into: restID, line: isLine, in: tx.document)
         }
-        try tx.removeUnusedPoints(unused)
-        return (message, created)
+        let note = try keepConstraints(extra: extra, unused: unused, in: &tx)
+        return (message + note, created)
+    }
+
+    /// For a line or arc split in two: the second piece lies on the line of the first (arcs share their
+    /// center already) and gets a copy of each constraint of the original that holds on it, except FIXED
+    /// (step 9.6: constraints stay on the surviving parts). Those the solver refuses are left out later.
+    private static func splitConstraints(of id: CAD.ID,
+                                         into rest: CAD.ID,
+                                         line: Bool,
+                                         in document: CAD.Document) -> [CAD.Constraint] {
+        var out: [CAD.Constraint] = []
+        if line {
+            out.append(CAD.Constraint(.collinear, refs: [id, rest]))
+        }
+        for cid in ConstraintPolicy.constraints(touching: [id], in: document) {
+            var c = document.modelSpace.constraints[cid]!
+            guard c.kind != .fixed else {
+                continue
+            }
+            c.refs = c.refs.map { $0 == id ? rest : $0 }
+            if CAD.ConstraintCheck.holds(c, in: document, tolerance: ConstraintPolicy.tolerance) {
+                out.append(c)
+            }
+        }
+        return out
     }
 }

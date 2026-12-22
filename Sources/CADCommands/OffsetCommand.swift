@@ -1,5 +1,6 @@
 import Foundation
 import CADModel
+import CADSolver
 
 /// `OFFSET` (`O`): a parallel copy of one object, at a distance, on the side that a point names.
 ///
@@ -23,8 +24,14 @@ import CADModel
 ///
 /// The new objects have points of their own, the same layer, color, linetype and lineweight, and a path
 /// record when a path was offset. IDs come out in a fixed order: the points of the new path, the centers of
-/// its arcs, its segments, then the path. `createdIDs` lists the new entities and the path. The offset is
-/// not linked to the original until constraints exist (phase 9). Locked layers cannot be offset.
+/// its arcs, its segments, then the path. `createdIDs` lists the new entities and the path. Locked layers
+/// cannot be offset.
+///
+/// Constraints (step 9.6): the offset is linked to the original. Each new line is PARALLEL to the line it
+/// copies, each new arc or circle CONCENTRIC with its original, and one driving DISTANCE, from the start of
+/// the first new line to the line it copies, holds the offset distance, so editing it moves the offset. A
+/// circle or an arc on its own gets no distance: there is no dimension between two circles, so its radius is
+/// left free. Constraints the solver refuses (already implied) are left out.
 struct OffsetCommand: CADCommand {
     private static let tolerance = 1e-9
 
@@ -85,6 +92,10 @@ struct OffsetCommand: CADCommand {
             entity.curve = .circle(center: centerCopy, radius: newRadius)
             let new = tx.allocateID()
             try tx.apply(.addEntity(id: new, entity))
+            ConstraintPolicy.addSkippingRefused([CAD.Constraint(.concentric, refs: [id, new])],
+                                                solver: invocation.solver,
+                                                before: document,
+                                                in: &tx)
             return CommandOutput(messages: ["Offset a circle by \(NumberText.format(distance)), made #\(new)"],
                                  createdIDs: [new])
         }
@@ -160,11 +171,22 @@ struct OffsetCommand: CADCommand {
             try tx.apply(.addEntity(id: id, entity))
             created.append(id)
         }
+        var links: [CAD.Constraint] = []
+        for i in 0..<n {
+            let kind: CAD.Constraint.Kind = centerIDs[i] == nil ? .parallel : .concentric
+            links.append(CAD.Constraint(kind, refs: [segments[i].entity, created[i]]))
+        }
+        if let first = (0..<n).first(where: { centerIDs[$0] == nil }) {
+            let size = CAD.Constraint.Dimension(value: distance,
+                                                labelPosition: (joints[first] + segments[first].start) / 2)
+            links.append(CAD.Constraint(.distance, refs: [vertexIDs[first], segments[first].entity], dimension: size))
+        }
         if let path {
             let id = tx.allocateID()
             try tx.apply(.addPath(id: id, CAD.Path(segments: created, isClosed: path.isClosed)))
             created.append(id)
         }
+        ConstraintPolicy.addSkippingRefused(links, solver: invocation.solver, before: document, in: &tx)
 
         let what: String
         if path != nil {

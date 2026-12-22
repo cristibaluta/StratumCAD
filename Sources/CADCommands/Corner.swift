@@ -1,5 +1,6 @@
 import Foundation
 import CADModel
+import CADSolver
 
 /// A line that `FILLET` or `CHAMFER` works on, with the point that says which part of it is kept.
 struct CornerLine {
@@ -128,8 +129,9 @@ extension CAD.Transaction {
         return old
     }
 
-    /// Both lines end at their crossing, which is one new point they share: a corner with no rounding.
-    mutating func makeSharpCorner(_ a: CornerLine, _ b: CornerLine, corner: Corner) throws {
+    /// Both lines end at their crossing, which is one new point they share: a corner with no rounding. Returns
+    /// the old ends, for `finishCorner`.
+    mutating func makeSharpCorner(_ a: CornerLine, _ b: CornerLine, corner: Corner) throws -> [CAD.ID] {
         let join = document.header.tolerances.join
         try a.requireReach(past: corner.meet, from: corner.meet, direction: corner.directionA, tolerance: join)
         try b.requireReach(past: corner.meet, from: corner.meet, direction: corner.directionB, tolerance: join)
@@ -137,6 +139,23 @@ extension CAD.Transaction {
         try apply(.addPoint(id: point, CAD.Point(corner.meet)))
         let oldA = try replaceNearEnd(of: a, meet: corner.meet, direction: corner.directionA, with: point)
         let oldB = try replaceNearEnd(of: b, meet: corner.meet, direction: corner.directionB, with: point)
-        try removeUnusedPoints([oldA, oldB])
+        return [oldA, oldB]
+    }
+
+    /// The constraint policy of FILLET and CHAMFER (step 9.6), after the lines `a` and `b` got new ends: the
+    /// constraints on them that no longer hold (their lengths) are removed, the old ends go with theirs, and
+    /// `adding` (tangency and the driving size) is added, leaving out what the solver refuses. Returns the
+    /// note for the message about what was removed.
+    mutating func finishCorner(_ a: CornerLine,
+                               _ b: CornerLine,
+                               oldEnds: [CAD.ID],
+                               adding: [CAD.Constraint],
+                               solver: any ConstraintSolver,
+                               before: CAD.Document) throws -> String {
+        let gone = document
+        var removed = try ConstraintPolicy.removeBroken(on: [a.id, b.id], in: &self)
+        removed += try removeUnusedPoints(oldEnds)
+        ConstraintPolicy.addSkippingRefused(adding, solver: solver, before: before, in: &self)
+        return ConstraintPolicy.removedNote(removed.sorted(), in: gone)
     }
 }

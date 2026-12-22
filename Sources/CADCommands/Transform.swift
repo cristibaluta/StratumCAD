@@ -79,8 +79,10 @@ struct PlaneTransform {
 extension ObjectSet {
     /// Changes the objects where they are. Objects changed together keep their shared points. A point that an
     /// object that is not changed also uses is not dragged along: the changed objects get a copy of it, so
-    /// they come away from the others instead of stretching them.
-    func apply(_ transform: PlaneTransform, in tx: inout CAD.Transaction) throws {
+    /// they come away from the others instead of stretching them. Returns those copies: old point to new.
+    /// Constraints are left as they are; `apply(_:keepingConstraintsWith:release:verb:in:)` is the policy.
+    @discardableResult
+    func apply(_ transform: PlaneTransform, in tx: inout CAD.Transaction) throws -> [CAD.ID: CAD.ID] {
         let document = tx.document
         let space = document.modelSpace
 
@@ -116,13 +118,34 @@ extension ObjectSet {
                 try tx.apply(.setEntity(id: id, changed))
             }
         }
+        return replacement
     }
 
     /// Adds a changed copy of the objects, with points of its own (the copies of objects that are copied together
     /// share theirs), the same layer, color, linetype and lineweight, and a path record for each path. Returns the
-    /// IDs of the new entities and paths. Points first, then entities, then paths, so IDs come out in a fixed order.
+    /// IDs of the new entities and paths. Points first, then entities, then paths, then the copies of the internal
+    /// constraints (step 9.6), so IDs come out in a fixed order.
+    ///
+    /// A constraint is copied when everything it refers to is copied and the copy holds where it lands, read
+    /// the other way round if needed (`ConstraintPolicy.carried`): a turn by a quarter makes a horizontal copy
+    /// vertical; a turn by another angle drops it. FIXED is not copied, so the copies can be placed.
     func copied(_ transform: PlaneTransform, in tx: inout CAD.Transaction) throws -> [CAD.ID] {
-        let space = tx.document.modelSpace
+        try copying(transform, constraints: true, in: &tx).created
+    }
+
+    /// What `copying` made: the new entities and paths, and which new point and entity copies which old one.
+    struct Copies {
+        var created: [CAD.ID] = []
+        var points: [CAD.ID: CAD.ID] = [:]
+        var entities: [CAD.ID: CAD.ID] = [:]
+    }
+
+    /// `copied`, with the maps from old to new, and the internal constraints copied only when `constraints`.
+    func copying(_ transform: PlaneTransform,
+                 constraints: Bool,
+                 in tx: inout CAD.Transaction) throws -> Copies {
+        let before = tx.document
+        let space = before.modelSpace
         var created: [CAD.ID] = []
 
         var pointMap: [CAD.ID: CAD.ID] = [:]
@@ -146,6 +169,7 @@ extension ObjectSet {
             entityMap[old] = new
             created.append(new)
         }
+        var pathMap: [CAD.ID: CAD.ID] = [:]
         for old in paths.sorted() {
             guard let path = space.paths[old] else {
                 continue
@@ -153,8 +177,25 @@ extension ObjectSet {
             let copy = CAD.Path(segments: path.segments.compactMap { entityMap[$0] }, isClosed: path.isClosed)
             let new = tx.allocateID()
             try tx.apply(.addPath(id: new, copy))
+            pathMap[old] = new
             created.append(new)
         }
-        return created
+        let copies = Copies(created: created, points: pointMap, entities: entityMap)
+        guard constraints else {
+            return copies
+        }
+        let members = entities.union(paths).union(points(in: before))
+        for old in ConstraintPolicy.internalConstraints(members, in: before) {
+            var c = space.constraints[old]!
+            guard c.kind != .fixed else {
+                continue
+            }
+            c.refs = c.refs.map { pointMap[$0] ?? entityMap[$0] ?? pathMap[$0] ?? $0 }
+            guard let kept = ConstraintPolicy.carried(c, in: tx.document) else {
+                continue
+            }
+            try tx.apply(.addConstraint(id: tx.allocateID(), kept))
+        }
+        return copies
     }
 }

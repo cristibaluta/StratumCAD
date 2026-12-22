@@ -195,7 +195,16 @@ struct ContentView: View {
                     demoButton("Shared Points (Erase)") { DemoReferences().demoSharedPoints() }
                     demoButton("Erase Everything, Undo") { DemoReferences().demoSharedPointsUndo() }
                     demoButton("Undo and Redo (Erase)") { DemoReferences().demoUndoRedo() }
-                    demoButton("Bad References") { DemoReferences().demoBadReferences() }
+                    demoButton("Switching Inference") { DemoInference().demoSwitches() }
+                }
+                Section("Modify and Constraints") {
+                    demoButton("Move and Release") { DemoModifyConstraints().demoMoveAndRelease() }
+                    demoButton("Rotate") { DemoModifyConstraints().demoRotate() }
+                    demoButton("Scale") { DemoModifyConstraints().demoScale() }
+                    demoButton("Copy and Array") { DemoModifyConstraints().demoCopies() }
+                    demoButton("Symmetric Mirror") { DemoModifyConstraints().demoMirrorSymmetric() }
+                    demoButton("Trim and Extend") { DemoModifyConstraints().demoTrimAndExtend() }
+                    demoButton("Fillet, Chamfer and Offset") { DemoModifyConstraints().demoCornersAndOffset() }
                 }
                 Section("Layers") {
                     demoButton("Current Layer") { DemoLayers().demoCurrentLayer() }
@@ -206,41 +215,11 @@ struct ContentView: View {
                     demoButton("Rename and Delete Layers") { DemoLayers().demoRenameAndDelete() }
                     demoButton("Bad Input (Layers)") { DemoLayers().demoBadInput() }
                 }
-                Section("Constraints") {
-                    demoButton("Horizontal and Vertical") { DemoConstraints().demoHorizontalVertical() }
-                    demoButton("Parallel and Perpendicular") { DemoConstraints().demoParallelPerpendicular() }
-                    demoButton("Tangent") { DemoConstraints().demoTangent() }
-                    demoButton("Coincident and Concentric") { DemoConstraints().demoCoincidentConcentric() }
-                    demoButton("Symmetric, Equal, Midpoint") { DemoConstraints().demoSymmetricEqualMidpoint() }
-                    demoButton("Fix") { DemoConstraints().demoFix() }
-                    demoButton("Conflicts (Constraints)") { DemoConstraints().demoConflicts() }
-                }
-                Section("Dimensions") {
-                    demoButton("Plate Sized by Dimensions") { DemoDimensions().demoPlate() }
-                    demoButton("Angle") { DemoDimensions().demoAngle() }
-                    demoButton("Radius, Diameter, Spacing") { DemoDimensions().demoCircles() }
-                    demoButton("Driving and Driven") { DemoDimensions().demoDriven() }
-                    demoButton("Units and Parameters") { DemoDimensions().demoValues() }
-                    demoButton("Bad Input (Dimensions)") { DemoDimensions().demoBadInput() }
-                }
-                Section("Inferred Constraints") {
-                    demoButton("Rectangle From Typed Sizes") { DemoInference().demoRectangle() }
-                    demoButton("Typed and Nearly Straight Lines") { DemoInference().demoLines() }
-                    demoButton("Midpoint Snap") { DemoInference().demoMidpointSnap() }
-                    demoButton("Sizes From Parameters") { DemoInference().demoParameters() }
-                    demoButton("Switching Inference") { DemoInference().demoSwitches() }
-                }
                 Section("Parameters") {
                     demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
                     demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }
                     demoButton("From a Parameters File") { DemoParameters().demoFromFile() }
                     demoButton("Bad Input (Parameters)") { DemoParameters().demoBadInput() }
-                }
-                Section("Drawing Parameters") {
-                    demoButton("Plate Follows Its Parameters") { DemoDrawingParameters().demoPlate() }
-                    demoButton("Arm Length and Angle") { DemoDrawingParameters().demoArm() }
-                    demoButton("Holes and Pitch") { DemoDrawingParameters().demoHoles() }
-                    demoButton("Bad Input (Drawing Parameters)") { DemoDrawingParameters().demoBadInput() }
                 }
                 Section("Sandbox") {
                     demoButton("Empty Drawing") { DemoLines().demoEmpty() }

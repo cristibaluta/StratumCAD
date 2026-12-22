@@ -27,6 +27,10 @@ import CADModel
 /// The copies are made as COPY makes them: points of their own, the same layer, color, linetype and lineweight,
 /// a path record for each copied polyline, and `createdIDs` lists the new entities and paths. Locked layers
 /// cannot be arrayed.
+///
+/// Constraints (step 9.6): each copy gets copies of the constraints inside the selection that hold on it,
+/// read the other way round where needed (a quarter turn makes a horizontal copy vertical); FIXED is not
+/// copied, so the copies can be placed.
 struct ArrayCommand: CADCommand {
     private static let rectWords = ["RECT", "RECTANGULAR"]
     private static let polarWords = ["POLAR", "CIRCULAR"]

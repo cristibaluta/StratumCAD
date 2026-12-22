@@ -23,8 +23,13 @@ import CADModel
 /// are refused (arcs and paths are not covered yet).
 ///
 /// The ends that change are new points, with the same rules for the old ends as FILLET. IDs come out in a fixed
-/// order: the new end of the first line, the new end of the second, then the chamfer. The constraint policy of
-/// the specification (endpoint constraints and a driving size) arrives with phase 9. One `CHAMFER` is one undo step.
+/// order: the new end of the first line, the new end of the second, then the chamfer. One `CHAMFER` is one undo
+/// step.
+///
+/// Constraints (step 9.6): the chamfer shares its end points with the lines, so it stays joined to them, and
+/// it gets a driving ALIGNED distance that holds its length. Constraints on the lines that no longer hold
+/// (their lengths) are removed, which the message says; a size the solver refuses (already implied) is left
+/// out.
 struct ChamferCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -80,8 +85,9 @@ struct ChamferCommand: CADCommand {
         let corner = try Corner(a, b, tolerances: tolerances)
 
         if first == 0 && second == 0 {
-            try tx.makeSharpCorner(a, b, corner: corner)
-            return CommandOutput(messages: ["Joined #\(a.id) and #\(b.id) in a sharp corner"])
+            let old = try tx.makeSharpCorner(a, b, corner: corner)
+            let note = try tx.finishCorner(a, b, oldEnds: old, adding: [], solver: invocation.solver, before: document)
+            return CommandOutput(messages: ["Joined #\(a.id) and #\(b.id) in a sharp corner" + note])
         }
 
         let endA = corner.meet + corner.directionA * first
@@ -103,12 +109,17 @@ struct ChamferCommand: CADCommand {
         line.curve = .line(start: pointA, end: pointB)
         let lineID = tx.allocateID()
         try tx.apply(.addEntity(id: lineID, line))
-        try tx.removeUnusedPoints([oldA, oldB])
+        let size = CAD.Constraint.Dimension(value: endA.distance(to: endB), labelPosition: (endA + endB) / 2)
+        let note = try tx.finishCorner(a, b,
+                                       oldEnds: [oldA, oldB],
+                                       adding: [CAD.Constraint(.distance, refs: [lineID], dimension: size)],
+                                       solver: invocation.solver,
+                                       before: document)
 
         let sizes = first == second
             ? NumberText.format(first)
             : "\(NumberText.format(first)) and \(NumberText.format(second))"
-        return CommandOutput(messages: ["Cut the corner of #\(a.id) and #\(b.id) by \(sizes), made #\(lineID)"],
+        return CommandOutput(messages: ["Cut the corner of #\(a.id) and #\(b.id) by \(sizes), made #\(lineID)" + note],
                              createdIDs: [lineID])
     }
 }

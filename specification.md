@@ -794,7 +794,7 @@ Needs the solver chosen in the solver track.
 | 9.3 ✅ | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
 | 9.4 ✅ | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 ✅ | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
-| 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
+| 9.6 ✅ | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
 | 9.7 | Dragging with live solving | A drag update meets the time budget below |
 
 Step 9.1 is implemented, with its tests written and run (`SolverTests`).
@@ -839,7 +839,7 @@ After every command that touches constrained geometry (points or entities added 
 
 `session.constraintAnalysis()` (or `snapshot.constraintAnalysis()`) gives `CAD.ConstraintAnalysis`. It has the degrees of freedom of the whole document: 2 per point and 1 per circle radius, less the rank of the equations, so a free rectangle has 8, one with horizontal and vertical sides has 4, and with a fixed corner and a width and height it has 0. It also has the status of every entity (`.fullyConstrained` when none of its points or its radius can move), the groups with their constraints, entities and degrees of freedom, and the unsupported constraints. An entity is fully constrained when each of its unknowns lies in the row space of the Jacobian.
 
-Step 9.1 was checked with a test-only command that stores any constraint; GEOMCONSTRAINT (step 9.2) and DIMCONSTRAINT (step 9.3) are the commands for users. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
+Step 9.1 was checked with a test-only command that stores any constraint; GEOMCONSTRAINT (step 9.2) and DIMCONSTRAINT (step 9.3) are the commands for users. Without constraints nothing changes: the solve step returns at once. Since step 9.6 the modify commands follow the policies of "What modify commands do to constraints".
 
 
 Step 9.2 is implemented, with its tests written and run (`GeomConstraintTests`). `GEOMCONSTRAINT` (`GC`) adds one geometric constraint per command, as one undo step:
@@ -955,10 +955,37 @@ INFER DIMENSIONS OFF        one kind: SNAPS (S), DIMENSIONS (D), ORIGIN (O) or A
 INFER TOLERANCE 2           alignment tolerance in degrees, 0 to 10 (T)
 ```
 
-- **Off by default.** Inference is off until step 9.6: the modify commands do not keep constraints yet (SCALE of a dimensioned line would be undone by the solver), and scripts that number objects by hand would see the constraint IDs in between. An app turns it on with `INFER ON` or `CADSession(inference: .on)`.
+- **Off by default.** Scripts that number objects by hand would see the constraint IDs in between, so the library leaves inference off; since step 9.6 the modify commands keep constraints, so an app can turn it on with `INFER ON` or `CADSession(inference: .on)`.
 - **Not yet.** ARC, PLINE, POLYGON, SLOT, SPLINE and GEAR infer nothing yet, and there is no snap to a tangent or a nearest point in command text, so those rows of "From input to constraints" wait for the commands that make them.
 
 The demo has an Inferred Constraints group: Rectangle From Typed Sizes (the example above, then its inferred dimensions edited), Typed and Nearly Straight Lines, Midpoint Snap, Sizes From Parameters, and Switching Inference.
+
+Step 9.6 is implemented, with its tests written and run (`ModifyPolicyTests`). The library asks no questions, so "ask before" means: the command is refused, naming the constraints concerned, and nothing changes, unless it ends with `RELEASE` (`REL`), which removes them (or, for SCALE, replaces the expressions by numbers). The message says what was released or removed.
+
+```text
+GC FIX #4.start
+MOVE #4 0,0 @20,30
+#7 (fixed) holds the objects where they are, so they cannot be moved; nothing was changed. Add RELEASE at the end to remove it
+MOVE #4 0,0 @20,30 RELEASE
+Moved 1 object by 20,30; released #7 (fixed)
+```
+
+| Command | What happens to constraints |
+| --- | --- |
+| MOVE, ROTATE, MIRROR with `E` | Constraints inside the selection (all their references selected) go along. A constraint that is read the other way round after the change is rewritten: a signed horizontal or vertical distance or an angle takes its new sign, and a quarter turn makes HORIZONTAL into VERTICAL and a horizontal distance into a vertical one. A constraint blocks the change when the solver cannot keep the changed points where the change put them with it; blocking constraints are named, or removed with `RELEASE`. A constraint to an object that can follow (a coincident end of a free line) does not block: that object is dragged along. |
+| SCALE | As MOVE, and the values of length dimensions inside the selection (distances, radii, diameters) are multiplied by the factor. A driving dimension that follows the drawing's parameters would become a number, so SCALE is refused until `RELEASE`. |
+| COPY, ARRAY, MIRROR | Each copy gets copies of the constraints inside the selection that hold on it, read the other way round when needed; FIXED is not copied, so copies can be placed. A polar array turns horizontal copies at a quarter turn vertical and drops them at other angles. `MIRROR ... S` holds each point of the image SYMMETRIC to its original about a line drawn along the mirror line (there must be one), and each copied circle EQUAL to its original, instead of copying the constraints, so the image follows the original. |
+| TRIM, EXTEND | Each new end is held on its edge with COINCIDENT. Constraints on the object that still hold stay; those that no longer hold (a length that was cut) are removed and named. The two pieces of a split line stay COLLINEAR, and the second piece gets copies of the original's constraints that hold on it. |
+| OFFSET | Each new line is PARALLEL to its original, each new arc or circle CONCENTRIC with its original, and one driving DISTANCE from the start of the first new line to the line it copies holds the offset, so editing it moves the offset. A circle or arc on its own gets no distance. |
+| FILLET | The arc shares its ends with the lines and gets TANGENT to each line and a driving RADIUS; editing the radius slides the ends along the lines. Constraints on the lines that no longer hold (their lengths) are removed and named. |
+| CHAMFER | The chamfer shares its ends with the lines (so they stay joined) and gets a driving ALIGNED distance. Broken constraints are removed as for FILLET. |
+| ERASE | Constraints and dimensions that reference erased objects go with them (step 9.3). |
+
+- **Never over-constrained.** Constraints that a command adds (copies, coincidences, tangency, sizes) are tried together and, when the solver refuses them, one at a time, leaving out the ones that are already implied. With both lines of a fillet fixed, the first tangency already decides the arc, so the second tangency and the radius are left out.
+- **Checking without solving.** `CAD.ConstraintCheck.holds(_:in:previous:tolerance:)` and `residual(of:in:previous:)` (module CADSolver) say whether a constraint holds on the geometry as it is; the commands use them to tell kept constraints from broken ones. `Invocation.solver` gives commands the session's solver.
+- **One step.** Everything a modify command does to constraints is part of its transaction: one undo step, and a refusal leaves the document unchanged.
+
+The demo has a Modify and Constraints group: Move and Release, Rotate (a quarter turn, then a turn that is refused until `RELEASE`), Scale (a number scaled, a parameter that needs `RELEASE`), Copy and Array, Symmetric Mirror, Trim and Extend, and Fillet, Chamfer and Offset (each with its size edited).
 
 ### Phase 10. Annotation
 

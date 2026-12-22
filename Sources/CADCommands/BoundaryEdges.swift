@@ -137,19 +137,24 @@ struct BoundaryInput {
 }
 
 extension CAD.Transaction {
-    /// Removes the points among `candidates` that no object and no constraint uses any more, as ERASE does for
-    /// the points of the objects it removes. A point that something still uses stays.
-    mutating func removeUnusedPoints(_ candidates: [CAD.ID]) throws {
+    /// Removes the points among `candidates` that no object uses any more, with the constraints that refer to
+    /// them (step 9.6: the end that was cut off takes its constraints with it). A point that an object still
+    /// uses stays. Returns the IDs of the constraints removed.
+    @discardableResult
+    mutating func removeUnusedPoints(_ candidates: [CAD.ID]) throws -> [CAD.ID] {
         let space = document.modelSpace
         var used = Set<CAD.ID>()
         for entity in space.entities.values {
             used.formUnion(entity.curve.pointIDs)
         }
-        for constraint in space.constraints.values {
-            used.formUnion(constraint.refs)
+        let gone = Set(candidates.filter { !used.contains($0) && space.points[$0] != nil })
+        let dropped = ConstraintPolicy.constraints(touching: gone, in: document)
+        for id in dropped {
+            try apply(.removeConstraint(id: id))
         }
-        for id in Set(candidates).sorted() where !used.contains(id) && space.points[id] != nil {
+        for id in gone.sorted() {
             try apply(.removePoint(id: id))
         }
+        return dropped
     }
 }
