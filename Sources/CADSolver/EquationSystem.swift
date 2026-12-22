@@ -46,6 +46,27 @@ struct EquationSystem {
     /// The document before the command: FIXED holds things where they were there.
     private let previous: CAD.Document?
 
+    /// An empty system over `document`, for `measurement(of:)`.
+    init(measuring document: CAD.Document) {
+        self.document = document
+        self.previous = nil
+    }
+
+    /// What the dimension `c` measures on the geometry as it is now.
+    mutating func measurement(of c: CAD.Constraint) throws -> Double {
+        let refs = c.refs.map { ref($0) }
+        for r in refs {
+            if case .other(let message) = r {
+                throw CAD.ModelError(.invalidConstraint, message)
+            }
+        }
+        do {
+            return try measure(c, refs).f(start)
+        } catch let error as BuildError {
+            throw CAD.ModelError(.invalidConstraint, error.message)
+        }
+    }
+
     init(_ document: CAD.Document, previous: CAD.Document? = nil) {
         self.document = document
         self.previous = previous

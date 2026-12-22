@@ -275,7 +275,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
-| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
+| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
@@ -610,7 +610,7 @@ ERASE #12 #15             two objects, one undo step (alias E)
 ERASE #12                 a segment of a polyline or slot takes the whole path
 ```
 
-`ERASE` takes whole objects by reference. A point of an object (`#12.end`), a bare point, and an ID that is not an object are refused, pointing at the token, and when any reference is wrong nothing is erased. A path is one object: naming its path record, or any one of its segments, removes the path record and all of its segments. `RECTANG` and `POLYGON` make no path record, so each of their lines is its own object. Points that no remaining object uses go with the objects that used them (a circle's center, the loose end of a line); a point that a remaining object still uses stays, so erasing one of two lines that meet leaves the corner on the other. Constraints and dimensions that refer to anything removed are removed too. An object on a locked layer is not erased. Naming an object twice erases it once. One command is one undo step, and undo restores the objects, their points, paths and constraints. The ERASE rules of step 6.6 are in place; step 6.6 remains to be checked with its tests.
+`ERASE` takes whole objects by reference. A point of an object (`#12.end`), a bare point, and an ID that is neither an object nor a constraint are refused, pointing at the token, and when any reference is wrong nothing is erased. A path is one object: naming its path record, or any one of its segments, removes the path record and all of its segments. `RECTANG` and `POLYGON` make no path record, so each of their lines is its own object. Points that no remaining object uses go with the objects that used them (a circle's center, the loose end of a line); a point that a remaining object still uses stays, so erasing one of two lines that meet leaves the corner on the other. Constraints and dimensions that refer to anything removed are removed too. An object on a locked layer is not erased. Naming an object twice erases it once. One command is one undo step, and undo restores the objects, their points, paths and constraints. The ERASE rules of step 6.6 are in place; step 6.6 remains to be checked with its tests.
 
 The demo has a References group. In Clicks Become References each demo click is turned into text by the library and used in a command that is previewed, not run: new geometry in orange, objects that ERASE would remove in red, and the text and the command in the panel. The other demos run `ERASE` (shared points, a rectangle side against a whole slot, undo and redo, and refused references). The Snap tool in the canvas panel now also lists the command text of a click.
 
@@ -791,7 +791,7 @@ Needs the solver chosen in the solver track.
 | --- | --- | --- |
 | 9.1 ✅ | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
 | 9.2 ✅ | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
-| 9.3 | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
+| 9.3 ✅ | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
 | 9.4 | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
 | 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
@@ -839,7 +839,7 @@ After every command that touches constrained geometry (points or entities added 
 
 `session.constraintAnalysis()` (or `snapshot.constraintAnalysis()`) gives `CAD.ConstraintAnalysis`. It has the degrees of freedom of the whole document: 2 per point and 1 per circle radius, less the rank of the equations, so a free rectangle has 8, one with horizontal and vertical sides has 4, and with a fixed corner and a width and height it has 0. It also has the status of every entity (`.fullyConstrained` when none of its points or its radius can move), the groups with their constraints, entities and degrees of freedom, and the unsupported constraints. An entity is fully constrained when each of its unknowns lies in the row space of the Jacobian.
 
-Step 9.1 was checked with a test-only command that stores any constraint (it is still used for dimensions until step 9.3); GEOMCONSTRAINT (step 9.2) is the command for users. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
+Step 9.1 was checked with a test-only command that stores any constraint; GEOMCONSTRAINT (step 9.2) and DIMCONSTRAINT (step 9.3) are the commands for users. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
 
 
 Step 9.2 is implemented, with its tests written and run (`GeomConstraintTests`). `GEOMCONSTRAINT` (`GC`) adds one geometric constraint per command, as one undo step:
@@ -864,6 +864,38 @@ Points are written `#4.start`, `#4.end`, `#9.center`, or `#12` for a POINT objec
 After the constraint is stored, the solver of step 9.1 moves the geometry as little as it can: a line made horizontal turns about its middle, and circles made tangent to a fixed line move onto it. A constraint that conflicts is refused, naming the smallest set it conflicts with ("the constraints #8 and #10 conflict"). So is one that would over-constrain the geometry by fixing something already fixed (a second HORIZONTAL, a HORIZONTAL on a line that PARALLEL already holds level, or FIX on a whole line that is already horizontal). In both cases nothing changes. ERASE removes the constraints of what it erases, and undo removes a constraint together with the moves it caused. Constraints are saved in the native file as `{"id", "type", "refs"}` and come back unchanged; the tests save, load and save again for each type, and check the geometry still meets it. Constraints are not drawn yet; the app can list them from the snapshot.
 
 The demo has a Constraints group: Horizontal and Vertical (a loose quadrilateral becomes a rectangle), Parallel and Perpendicular, Tangent, Coincident and Concentric, Symmetric, Equal, Midpoint, Fix (MOVE cannot move the fixed corner), and Conflicts.
+
+Step 9.3 is implemented, with its tests written and run (`DimConstraintTests`). `DIMCONSTRAINT` (`DCON`) adds a dimension, or edits one, as one undo step:
+
+```text
+DCON ALIGNED #4 50                length of a line (A); or two points, or a point and a line
+DCON HORIZONTAL #4 120            horizontal distance across a line, or between two points (H)
+DCON VERTICAL #4.start #9.end 80  vertical distance (V)
+DCON ANGULAR #4 #7 30             angle between two lines, in degrees (AN)
+DCON RADIUS #9 10                 radius of a circle or arc (R)
+DCON DIAMETER #9 20               diameter of a circle or arc (D)
+DCON R #9                         no value: the size the geometry has now
+DCON A #4 DRIVEN                  a driven (reference) dimension: it reports, and never moves anything
+DCON A #4 50 AT 100,20            places the label
+
+DCON EDIT #12 60                  a new value: the geometry moves to match it (E)
+DCON EDIT #12 DRIVEN              makes a dimension driven; DRIVING makes it drive again
+DCON EDIT #12 AT 100,30           moves the label
+ERASE #12                         removes the dimension; the geometry stays where it is
+```
+
+After the type come the references (read as in GEOMCONSTRAINT, with the same refusals and the same rule for locked layers), then, all optional and in this order, the value, `DRIVEN` or `DRIVING`, and `AT` with a label point. The kinds stored are those of the model: `distance`, `horizontalDistance`, `verticalDistance`, `angle`, `radius` and `diameter`.
+
+- **Values.** A length takes a unit (`2in`) or the drawing unit, and may be a parameter or an expression (`w`, `w/3`); an angle is in degrees, at most 180, and is stored in radians. The value is read once and the dimension keeps the number (`Dimension.expression` stays empty); dimensions that follow a parameter are step 9.4. Without a value the dimension takes the size the geometry has now (`CAD.DimensionMeasure.value(of:in:)`, which measures without solving), so nothing moves. An aligned distance, a radius and a diameter must be more than 0.
+- **Direction.** Horizontal and vertical distances and angles are signed in the model (second minus first, counterclockwise from the first line). A typed value is positive and takes the sign the geometry has, so `DCON H #4 120` on a line drawn right to left keeps it right to left, and an angle keeps opening the way it does; a negative value turns it round.
+- **Driving** dimensions are equations for the solver of step 9.1: the geometry moves as little as it can to match, FIX holds what is fixed, and a dimension that conflicts with others or only repeats them (a second length on the same line, a diameter on a circle whose radius is already set) is refused, naming the constraints concerned, and nothing changes.
+- **Driven** dimensions take no value (one given with DRIVEN is refused), never conflict, and are measured again after every command, so they follow the geometry. They may be added to geometry on a locked layer.
+- **Editing.** `DCON EDIT #12` with a value, `DRIVEN`/`DRIVING` or `AT` changes the dimension with `setConstraint`; the solver then moves the geometry, and one undo brings back the old value and the old geometry. A driven dimension given a value is refused with a hint to add `DRIVING`; making a dimension drive keeps the size measured now unless a value is given. EDIT on anything that is not a dimension, including a geometric constraint, is refused. Editing a driving dimension of geometry on a locked layer is refused.
+- **Erasing.** `ERASE #12` now also takes constraints and dimensions by ID, and removes only them ("Erased 1 constraint"); the geometry stays where it is.
+
+Dimensions are saved in the native file with their value, driving flag and label position, and come back unchanged; the tests save, load, save again and then edit the loaded dimension. They are not drawn yet; the app can list them from the snapshot.
+
+The demo has a Dimensions group: Plate Sized by Dimensions (a rectangle sized and then resized by editing its dimensions), Angle, Radius, Diameter, Spacing, Driving and Driven, Units and Parameters, and Bad Input.
 
 ### Phase 10. Annotation
 

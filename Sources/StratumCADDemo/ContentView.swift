@@ -215,6 +215,14 @@ struct ContentView: View {
                     demoButton("Fix") { DemoConstraints().demoFix() }
                     demoButton("Conflicts (Constraints)") { DemoConstraints().demoConflicts() }
                 }
+                Section("Dimensions") {
+                    demoButton("Plate Sized by Dimensions") { DemoDimensions().demoPlate() }
+                    demoButton("Angle") { DemoDimensions().demoAngle() }
+                    demoButton("Radius, Diameter, Spacing") { DemoDimensions().demoCircles() }
+                    demoButton("Driving and Driven") { DemoDimensions().demoDriven() }
+                    demoButton("Units and Parameters") { DemoDimensions().demoValues() }
+                    demoButton("Bad Input (Dimensions)") { DemoDimensions().demoBadInput() }
+                }
                 Section("Parameters") {
                     demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
                     demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }

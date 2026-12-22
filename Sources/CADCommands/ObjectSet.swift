@@ -8,6 +8,8 @@ import CADModel
 struct ObjectSet {
     var entities: Set<CAD.ID> = []
     var paths: Set<CAD.ID> = []
+    /// Constraints and dimensions named directly, when the command takes them (`ERASE #12`).
+    var constraints: Set<CAD.ID> = []
     /// The token that led to each entity, so an error points at the text that named it.
     var tokenOf: [CAD.ID: CommandToken] = [:]
 
@@ -31,7 +33,8 @@ struct ObjectSet {
     static func read(count: Int,
                      from cursor: inout ArgumentCursor,
                      command: String,
-                     document: CAD.Document) throws -> ObjectSet {
+                     document: CAD.Document,
+                     takesConstraints: Bool = false) throws -> ObjectSet {
         let space = document.modelSpace
         var set = ObjectSet()
         for _ in 0..<count {
@@ -54,6 +57,8 @@ struct ObjectSet {
             } else if space.points[id] != nil {
                 throw cursor.error("#\(id) is a point, not an object; points go with the last object that uses them",
                                    at: token)
+            } else if takesConstraints && space.constraints[id] != nil {
+                set.constraints.insert(id)
             } else if space.constraints[id] != nil || document.tables.layers[id] != nil
                         || document.tables.linetypes[id] != nil {
                 throw cursor.error("#\(id) is not an object that \(command) can use", at: token)

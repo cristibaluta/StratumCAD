@@ -4,6 +4,7 @@ import CADModel
 ///
 /// ```text
 /// ERASE #12 #15             two objects, one undo step
+/// ERASE #20                 a constraint or dimension
 /// E #12                     a segment of a polyline, slot or other path takes its whole path
 /// ```
 ///
@@ -16,6 +17,9 @@ import CADModel
 /// of an erased line). A point that a remaining object still uses stays, so erasing one of two lines that
 /// meet at a corner leaves the corner on the other line. Constraints and dimensions that refer to anything
 /// removed are removed too. Objects on a locked layer are not erased. Undo restores everything.
+///
+/// A constraint or dimension is erased on its own by naming it (`ERASE #20`); the geometry stays where it
+/// is.
 struct EraseCommand: CADCommand {
     var spec: CommandSpec {
         CommandSpec(
@@ -33,7 +37,8 @@ struct EraseCommand: CADCommand {
         guard !cursor.isAtEnd else {
             throw cursor.error("ERASE needs at least one object, such as ERASE #12")
         }
-        let objects = try ObjectSet.read(count: cursor.remaining, from: &cursor, command: "ERASE", document: document)
+        let objects = try ObjectSet.read(count: cursor.remaining, from: &cursor, command: "ERASE", document: document,
+                                         takesConstraints: true)
         try objects.rejectLocked(in: document)
         let erasedEntities = objects.entities
         let erasedPaths = objects.paths
@@ -55,7 +60,7 @@ struct EraseCommand: CADCommand {
 
         let gone = erasedEntities.union(erasedPaths).union(erasedPoints)
         let erasedConstraints = space.constraints
-            .filter { !Set($0.value.refs).isDisjoint(with: gone) }
+            .filter { !Set($0.value.refs).isDisjoint(with: gone) || objects.constraints.contains($0.key) }
             .keys
             .sorted()
 
@@ -75,7 +80,9 @@ struct EraseCommand: CADCommand {
         }
 
         var message = "Erased \(erasedEntities.count) object\(erasedEntities.count == 1 ? "" : "s")"
-        if !erasedConstraints.isEmpty {
+        if erasedEntities.isEmpty {
+            message = "Erased \(erasedConstraints.count) constraint\(erasedConstraints.count == 1 ? "" : "s")"
+        } else if !erasedConstraints.isEmpty {
             message += " and \(erasedConstraints.count) constraint\(erasedConstraints.count == 1 ? "" : "s")"
         }
         return CommandOutput(messages: [message])
