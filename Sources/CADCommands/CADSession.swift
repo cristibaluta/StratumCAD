@@ -419,7 +419,9 @@ public actor CADSession {
                                          solver: solver,
                                          before: before,
                                          in: &tx)
-        try SolveStep.run(solver, before: before, in: &tx)
+        if !output.isSolved || !inferred.isEmpty {
+            try SolveStep.run(solver, before: before, in: &tx)
+        }
         return (output, inferred)
     }
 

@@ -206,6 +206,14 @@ struct ContentView: View {
                     demoButton("Trim and Extend") { DemoModifyConstraints().demoTrimAndExtend() }
                     demoButton("Fillet, Chamfer and Offset") { DemoModifyConstraints().demoCornersAndOffset() }
                 }
+                Section("Dragging") {
+                    demoButton("Shared Point") { DemoDragging().demoSharedPoint() }
+                    demoButton("Sized Rectangle Moves") { DemoDragging().demoSizedRectangle() }
+                    demoButton("Rectangle Stretches") { DemoDragging().demoStretch() }
+                    demoButton("Out of Reach") { DemoDragging().demoOutOfReach() }
+                    demoButton("Four-Bar Linkage") { DemoDragging().demoLinkage() }
+                    demoButton("Drag an Object") { DemoDragging().demoObject() }
+                }
                 Section("Layers") {
                     demoButton("Current Layer") { DemoLayers().demoCurrentLayer() }
                     demoButton("Hide and Freeze") { DemoLayers().demoHideAndFreeze() }

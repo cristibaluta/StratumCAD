@@ -125,7 +125,7 @@ enum DrawTool: String, CaseIterable, Identifiable {
 /// and Chamfer take the objects from the clicks themselves (Trim and Extend use the selection as the boundary
 /// edges when something is selected, and every drawn object when nothing is).
 enum ModifyTool: String, CaseIterable, Identifiable {
-    case move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer
+    case move, copy, rotate, scale, mirror, offset, trim, extend, fillet, chamfer, drag
 
     var id: String {
         rawValue
@@ -143,6 +143,7 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         case .extend: "Extend"
         case .fillet: "Fillet"
         case .chamfer: "Chamfer"
+        case .drag: "Drag"
         }
     }
 
@@ -158,6 +159,7 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         case .extend: "arrow.right.to.line"
         case .fillet: "point.topleft.down.curvedto.point.bottomright.up"
         case .chamfer: "line.diagonal"
+        case .drag: "hand.draw"
         }
     }
 
@@ -173,6 +175,7 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         case .extend: "EXTEND"
         case .fillet: "FILLET"
         case .chamfer: "CHAMFER"
+        case .drag: "DRAG"
         }
     }
 
@@ -180,7 +183,7 @@ enum ModifyTool: String, CaseIterable, Identifiable {
     var usesSelection: Bool {
         switch self {
         case .move, .copy, .rotate, .scale, .mirror: true
-        case .offset, .trim, .extend, .fillet, .chamfer: false
+        case .offset, .trim, .extend, .fillet, .chamfer, .drag: false
         }
     }
 
@@ -197,6 +200,7 @@ enum ModifyTool: String, CaseIterable, Identifiable {
         case .extend: "Extend: click near the end of an object to run it on to an edge (selected objects are the edges)"
         case .fillet: "Fillet: set the radius, then click two lines on the parts to keep"
         case .chamfer: "Chamfer: set the distances, then click two lines on the parts to keep"
+        case .drag: "Drag: click an end or center, move the mouse (the constraints are solved live), click to drop"
         }
     }
 }
@@ -461,6 +465,10 @@ final class Workspace: ObservableObject {
             return modifyPicks.isEmpty
                 ? "Click the first line, on the part that stays"
                 : "Click the second line, on the part that stays"
+        case .drag:
+            return modifyBase == nil
+                ? "Click the end or center to drag (it snaps to ends and centers)"
+                : "Move the mouse: the constraints are solved as it moves | click to drop"
         }
     }
     @Published var snapToGrid = false
@@ -662,10 +670,12 @@ final class Workspace: ObservableObject {
                 rows.append(.init("Distances", "\(Demo.format(chamferFirst)) and \(Demo.format(chamferSecond))"))
             case .trim, .extend:
                 rows.append(.init("Edges", selection.isEmpty ? "all drawn objects" : Workspace.shortened(selection.references)))
+            case .drag:
+                rows.append(.init("Point", modifyBase?.text ?? "none"))
             default:
                 rows.append(.init("Objects", selection.isEmpty ? "none" : Workspace.shortened(selection.references)))
             }
-            if let modifyBase {
+            if let modifyBase, modifyTool != .drag {
                 rows.append(.init(modifyTool == .mirror ? "Mirror line from" : "Base point", modifyBase.text))
             }
             if let modifyReference {
@@ -1276,7 +1286,9 @@ final class Workspace: ObservableObject {
             return
         }
         let point = snapped(raw)
-        if modify.usesSelection {
+        if modify == .drag {
+            clickDrag(point)
+        } else if modify.usesSelection {
             clickModifyPoint(modify, point)
         } else {
             clickModifyObject(modify, point)
@@ -1349,6 +1361,55 @@ final class Workspace: ObservableObject {
         default:
             return nil
         }
+    }
+
+    /// Drag (step 9.7): the first click takes a point of the model (`#4.end`, `#11.center`); the second drops it
+    /// where the mouse is, with `DRAG #4.end x,y`.
+    private func clickDrag(_ point: SIMD2<Double>) {
+        Task {
+            guard let base = modifyBase else {
+                let hit = await modifyHit(at: point, from: nil)
+                guard hit.kind != nil, hit.text.hasPrefix("#") else {
+                    return
+                }
+                modifyBase = ModifyPoint(text: hit.text, position: hit.position)
+                await refresh()
+                updatePreview()
+                return
+            }
+            await sendModify("DRAG \(base.text) \(Demo.format(point))")
+        }
+    }
+
+    /// Drag: before the click, a ring on the point a click would take; after it, `DRAG` previewed at the
+    /// cursor, which is the live solve.
+    private func previewDrag(cursor: SIMD2<Double>, token: Int) async {
+        var vertices: [RenderVertex] = []
+        var batches: [GPUBatch] = []
+        if let base = modifyBase {
+            vertices += Demo.segmentVertices(from: base.position, to: cursor, color: Demo.pickColor)
+            let result = await session.preview("DRAG \(base.text) \(Demo.format(cursor))",
+                                               pixelSize: Workspace.flattenPixelSize)
+            guard token == generation else {
+                return
+            }
+            if result.succeeded {
+                batches += builder.gpuBatches(from: result.batch, color: Demo.previewColor)
+            }
+        } else {
+            let hit = await modifyHit(at: cursor, from: nil)
+            guard token == generation else {
+                return
+            }
+            if let kind = hit.kind, hit.text.hasPrefix("#") {
+                let radius = CAD.defaultSnapAperture * viewPixelSize
+                vertices += Demo.snapMarkerVertices(kind: kind, at: hit.position, size: radius * 0.4, color: Demo.snapColor)
+            }
+        }
+        if let marker = builder.makeBatch(vertices) {
+            batches.append(marker)
+        }
+        previewBatches = batches
     }
 
     /// Offset, Trim, Extend, Fillet and Chamfer: every click is on an object. Offset then wants a click on the
@@ -1443,7 +1504,9 @@ final class Workspace: ObservableObject {
             previewBatches = []
             return
         }
-        if modify.usesSelection {
+        if modify == .drag {
+            await previewDrag(cursor: cursor, token: token)
+        } else if modify.usesSelection {
             await previewPointModify(modify, cursor: cursor, token: token)
         } else {
             await previewObjectModify(modify, cursor: cursor, token: token)

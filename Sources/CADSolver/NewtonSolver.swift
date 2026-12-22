@@ -42,7 +42,10 @@ extension CAD {
                 if let changed, !group.touches(changed, system: system, document: document) {
                     continue
                 }
-                try solveGroup(group, system: system, held: held, x: &x)
+                // Redundancy is a property of the constraints: a group whose constraints did not change
+                // (a drag, step 9.7) was checked when they were added.
+                let checks = changed.map { c in group.constraints.contains { c.contains($0) } } ?? true
+                try solveGroup(group, system: system, held: held, checkingRedundancy: checks, x: &x)
                 solved += group.constraints
             }
 
@@ -68,6 +71,107 @@ extension CAD {
             return result
         }
 
+        // MARK: drag
+
+        /// Starts from the geometry as it is, where the constraints hold, and adds equations that hold the
+        /// dragged points at their targets. The minimum-norm Newton step then moves along what the
+        /// constraints allow: a fully sized shape only moves, and a free one stretches as little as it can.
+        /// When the targets cannot all be met, the least-squares compromise between targets and
+        /// constraints is taken back onto the constraints, which puts the points at the nearest place
+        /// they can go. Only the groups that hold a dragged point are solved; a point in no group goes to
+        /// its target.
+        public func drag(_ document: Document, targets: [ID: SIMD2<Double>]) throws -> SolveResult? {
+            let system = EquationSystem(document, previous: document)
+            var x = system.start
+            var solved: [ID] = []
+            var placed = Set<ID>()
+            for group in Groups(system).all where group.hasConstraint {
+                func holds() -> [SolverEquation] {
+                    var out: [SolverEquation] = []
+                    for i in group.variables {
+                        switch system.variables[i] {
+                        case .x(let id):
+                            if let t = targets[id] {
+                                out.append(SolverEquation(owner: .hold, variables: [i]) { v in v[i] - t.x })
+                            }
+                        case .y(let id):
+                            if let t = targets[id] {
+                                out.append(SolverEquation(owner: .hold, variables: [i]) { v in v[i] - t.y })
+                            }
+                        case .radius:
+                            break
+                        }
+                    }
+                    return out
+                }
+                let firm = holds()
+                for i in group.variables {
+                    if case .x(let id) = system.variables[i], targets[id] != nil {
+                        placed.insert(id)
+                    }
+                }
+                guard !firm.isEmpty else {
+                    continue
+                }
+                if let problem = group.constraints.lazy.compactMap({ system.problems[$0] }).first {
+                    throw SolverError(.unsupported, constraints: group.constraints, message: problem)
+                }
+                let equations = group.equations.map { system.equations[$0] }
+                var trial = x
+                if !run(equations + firm, variables: group.variables, x: &trial) {
+                    // Out of reach: from the dragged points at their targets, the smallest change that meets
+                    // the constraints, which takes a point straight back to the nearest place it may be.
+                    // Failing that, everything stays where it was.
+                    trial = x
+                    for i in group.variables {
+                        switch system.variables[i] {
+                        case .x(let id):
+                            trial[i] = targets[id]?.x ?? trial[i]
+                        case .y(let id):
+                            trial[i] = targets[id]?.y ?? trial[i]
+                        case .radius:
+                            break
+                        }
+                    }
+                    if !run(equations, variables: group.variables, x: &trial) {
+                        trial = x
+                        guard run(equations, variables: group.variables, x: &trial) else {
+                            throw conflict(equations, variables: group.variables, start: x, system: system)
+                        }
+                    }
+                }
+                x = trial
+                solved += group.constraints
+            }
+
+            var result = SolveResult(solvedConstraints: solved.sorted())
+            for (id, target) in targets where !placed.contains(id) {
+                if document.position(of: id) != target {
+                    result.points[id] = target
+                }
+            }
+            // Rounding noise (a fixed point "moved" by 1e-22) is not a move.
+            var moved = Set<ID>()
+            for (i, v) in system.variables.enumerated()
+                where abs(x[i] - system.start[i]) > 1e-12 * Swift.max(1, abs(system.start[i])) {
+                switch v {
+                case .x(let id), .y(let id): moved.insert(id)
+                case .radius(let id): result.radii[id] = x[i]
+                }
+            }
+            for id in moved {
+                result.points[id] = SIMD2(x[system.index[.x(id)]!], x[system.index[.y(id)]!])
+            }
+            for (id, measure) in system.measures {
+                let value = measure.f(x)
+                if let old = document.modelSpace.constraints[id]?.dimension?.value, value.isFinite,
+                   abs(old - value) > 1e-12 * Swift.max(1, abs(value)) {
+                    result.drivenValues[id] = value
+                }
+            }
+            return result
+        }
+
         private func tolerance(for x: [Double]) -> Double {
             let scale = x.reduce(1) { Swift.max($0, abs($1)) }
             return tolerance * scale
@@ -76,6 +180,7 @@ extension CAD {
         private func solveGroup(_ group: Groups.Group,
                                 system: EquationSystem,
                                 held: Set<ID>,
+                                checkingRedundancy: Bool,
                                 x: inout [Double]) throws {
             let equations = group.equations.map { system.equations[$0] }
             let start = x
@@ -95,14 +200,18 @@ extension CAD {
             if !holds.isEmpty {
                 var trial = start
                 if run(equations + holds, variables: group.variables, x: &trial) {
-                    try checkRedundancy(equations, variables: group.variables, x: trial)
+                    if checkingRedundancy {
+                        try checkRedundancy(equations, variables: group.variables, x: trial)
+                    }
                     x = trial
                     return
                 }
             }
             var trial = start
             if run(equations, variables: group.variables, x: &trial) {
-                try checkRedundancy(equations, variables: group.variables, x: trial)
+                if checkingRedundancy {
+                    try checkRedundancy(equations, variables: group.variables, x: trial)
+                }
                 x = trial
                 return
             }
@@ -110,9 +219,14 @@ extension CAD {
         }
 
         /// Damped Newton with the minimum-norm step. Returns true when every residual is within tolerance.
+        ///
+        /// The step is `Jᵀ y` with `(J Jᵀ + λ D) y = f`. Every equation reads a few variables, so `J` is kept
+        /// as sparse rows and `J Jᵀ` is built from the rows that share a variable; the damped system is
+        /// solved by Cholesky on one flat array (step 9.7: a drag update must fit in a frame).
         func run(_ equations: [SolverEquation], variables: [Int], x: inout [Double]) -> Bool {
             let local = Dictionary(uniqueKeysWithValues: variables.enumerated().map { ($1, $0) })
             let tol = tolerance(for: x)
+            let m = equations.count
             var lambda = 1e-12
             var f = equations.map { $0.f(x) }
             for _ in 0..<maxIterations {
@@ -123,25 +237,23 @@ extension CAD {
                 guard norm.isFinite else {
                     return false
                 }
-                let jacobian = Self.jacobian(equations, local: local, count: variables.count, x: x)
-                let a = Matrix.multiplyTransposed(jacobian)
+                let rows = Self.sparseJacobian(equations, local: local, x: x)
+                let a = SparseRow.normalMatrix(rows, columns: variables.count)
                 var improved = false
                 for _ in 0..<12 {
                     var damped = a
-                    for i in 0..<damped.count {
-                        damped[i][i] += lambda * Swift.max(1, damped[i][i])
+                    for i in 0..<m {
+                        damped[i * m + i] += lambda * Swift.max(1, a[i * m + i])
                     }
-                    guard let y = Matrix.solve(damped, f) else {
+                    guard let y = Matrix.choleskySolve(&damped, size: m, f) else {
                         lambda *= 10
                         continue
                     }
                     var trial = x
-                    for (k, global) in variables.enumerated() {
-                        var step = 0.0
-                        for r in 0..<jacobian.count {
-                            step += jacobian[r][k] * y[r]
+                    for (r, row) in rows.enumerated() where y[r] != 0 {
+                        for (k, column) in row.columns.enumerated() {
+                            trial[variables[column]] -= row.values[k] * y[r]
                         }
-                        trial[global] -= step
                     }
                     let tf = equations.map { $0.f(trial) }
                     let tnorm = tf.reduce(0) { $0 + $1 * $1 }
@@ -149,7 +261,8 @@ extension CAD {
                         x = trial
                         f = tf
                         lambda = Swift.max(lambda / 10, 1e-15)
-                        improved = true
+                        // Barely better: a least-squares point of equations that cannot all hold.
+                        improved = norm - tnorm > 1e-12 * norm
                         break
                     }
                     lambda *= 10
@@ -159,6 +272,35 @@ extension CAD {
                 }
             }
             return f.allSatisfy { abs($0) <= tol && $0.isFinite }
+        }
+
+        /// Central differences, as sparse rows: only the columns of the variables each equation reads.
+        static func sparseJacobian(_ equations: [SolverEquation], local: [Int: Int], x: [Double]) -> [SparseRow] {
+            var scratch = x
+            var rows: [SparseRow] = []
+            rows.reserveCapacity(equations.count)
+            for e in equations {
+                var row = SparseRow()
+                var seen = Set<Int>()
+                for v in e.variables where seen.insert(v).inserted {
+                    guard let k = local[v] else {
+                        continue
+                    }
+                    let h = 1e-7 * Swift.max(1, abs(x[v]))
+                    scratch[v] = x[v] + h
+                    let up = e.f(scratch)
+                    scratch[v] = x[v] - h
+                    let down = e.f(scratch)
+                    scratch[v] = x[v]
+                    let value = (up - down) / (2 * h)
+                    if value != 0 {
+                        row.columns.append(k)
+                        row.values.append(value)
+                    }
+                }
+                rows.append(row)
+            }
+            return rows
         }
 
         /// Central differences, one row per equation and one column per variable of the group.
@@ -461,63 +603,88 @@ struct Groups {
     }
 }
 
-// MARK: - Dense linear algebra
+// MARK: - Sparse rows
 
-enum Matrix {
-    /// `J Jᵀ`.
-    static func multiplyTransposed(_ j: [[Double]]) -> [[Double]] {
-        let m = j.count
-        var out = [[Double]](repeating: [Double](repeating: 0, count: m), count: m)
-        for r in 0..<m {
-            for c in r..<m {
-                var s = 0.0
-                for k in 0..<j[r].count {
-                    s += j[r][k] * j[c][k]
+/// One row of a Jacobian: the columns it has values in, and those values.
+struct SparseRow {
+    var columns: [Int] = []
+    var values: [Double] = []
+
+    /// `J Jᵀ` as a flat row-major array of `rows.count²` values. Only rows that share a column meet, so
+    /// the work is the sum over columns of the square of how many rows use them.
+    static func normalMatrix(_ rows: [SparseRow], columns: Int) -> [Double] {
+        let m = rows.count
+        var byColumn = [[(row: Int, value: Double)]](repeating: [], count: columns)
+        for (r, row) in rows.enumerated() {
+            for (k, c) in row.columns.enumerated() {
+                byColumn[c].append((r, row.values[k]))
+            }
+        }
+        var out = [Double](repeating: 0, count: m * m)
+        out.withUnsafeMutableBufferPointer { a in
+            for entries in byColumn {
+                for i in entries.indices {
+                    let (r, v) = entries[i]
+                    for j in i..<entries.count {
+                        let (s, w) = entries[j]
+                        a[r * m + s] += v * w
+                        if r != s {
+                            a[s * m + r] += v * w
+                        }
+                    }
                 }
-                out[r][c] = s
-                out[c][r] = s
             }
         }
         return out
     }
+}
 
-    /// Solves `a y = b` by Gaussian elimination with partial pivoting; nil when `a` is singular.
-    static func solve(_ a: [[Double]], _ b: [Double]) -> [Double]? {
-        let n = b.count
-        var m = a
+// MARK: - Dense linear algebra
+
+enum Matrix {
+    /// Solves `a y = b` for a symmetric positive definite `a` (flat, row-major, `size²` values) by
+    /// Cholesky; `a` is overwritten. Nil when `a` is not positive definite to working precision.
+    static func choleskySolve(_ a: inout [Double], size n: Int, _ b: [Double]) -> [Double]? {
         var y = b
-        for col in 0..<n {
-            var pivot = col
-            for r in (col + 1)..<Swift.max(col + 1, n) where abs(m[r][col]) > abs(m[pivot][col]) {
-                pivot = r
-            }
-            guard abs(m[pivot][col]) > 1e-300 else {
-                return nil
-            }
-            if pivot != col {
-                m.swapAt(pivot, col)
-                y.swapAt(pivot, col)
-            }
-            for r in (col + 1)..<Swift.max(col + 1, n) {
-                let factor = m[r][col] / m[col][col]
-                if factor == 0 {
-                    continue
+        let ok = a.withUnsafeMutableBufferPointer { l -> Bool in
+            for j in 0..<n {
+                var d = l[j * n + j]
+                for k in 0..<j {
+                    d -= l[j * n + k] * l[j * n + k]
                 }
-                for c in col..<n {
-                    m[r][c] -= factor * m[col][c]
+                guard d > 1e-300, d.isFinite else {
+                    return false
                 }
-                y[r] -= factor * y[col]
+                let root = d.squareRoot()
+                l[j * n + j] = root
+                for i in (j + 1)..<Swift.max(j + 1, n) {
+                    var s = l[i * n + j]
+                    for k in 0..<j {
+                        s -= l[i * n + k] * l[j * n + k]
+                    }
+                    l[i * n + j] = s / root
+                }
             }
-        }
-        var out = [Double](repeating: 0, count: n)
-        for r in stride(from: n - 1, through: 0, by: -1) {
-            var s = y[r]
-            for c in (r + 1)..<Swift.max(r + 1, n) {
-                s -= m[r][c] * out[c]
+            for i in 0..<n {
+                var s = y[i]
+                for k in 0..<i {
+                    s -= l[i * n + k] * y[k]
+                }
+                y[i] = s / l[i * n + i]
             }
-            out[r] = s / m[r][r]
+            for i in stride(from: n - 1, through: 0, by: -1) {
+                var s = y[i]
+                for k in (i + 1)..<Swift.max(i + 1, n) {
+                    s -= l[k * n + i] * y[k]
+                }
+                y[i] = s / l[i * n + i]
+            }
+            return true
         }
-        return out.allSatisfy { $0.isFinite } ? out : nil
+        guard ok, y.allSatisfy({ $0.isFinite }) else {
+            return nil
+        }
+        return y
     }
 
     /// An orthonormal basis of the row space (modified Gram–Schmidt, rows taken in order), and the rows

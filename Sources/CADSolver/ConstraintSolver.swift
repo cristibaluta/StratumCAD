@@ -7,6 +7,7 @@ import CADModel
 /// - `solve`: where must the points (and circle radii) go so every driving constraint holds? It starts from
 ///   the current geometry and moves things as little as it can, so shapes do not flip after a small edit.
 ///   Only the connected groups of constraints that touch `changed` are solved.
+/// - `drag`: points are pulled toward places (a drag with the mouse); where does everything go?
 /// - `analyze`: how many degrees of freedom are left, and which objects are fully constrained?
 ///
 /// A solver never changes the document; the session turns a `SolveResult` into operations of the
@@ -27,8 +28,24 @@ public protocol ConstraintSolver: Sendable {
                changed: Set<CAD.ID>?,
                held: Set<CAD.ID>) throws -> CAD.SolveResult
 
+    /// Pulls the points in `targets` toward their places, from the geometry as it is (step 9.7). The
+    /// points end exactly there when the constraints allow it, and everything tied to them moves as little
+    /// as it can; otherwise they stop at the nearest place the constraints allow. FIXED holds where things
+    /// are in `document`. Never refused because a target cannot be reached; throws only when the
+    /// constraints cannot be solved at all. The result includes the dragged points.
+    ///
+    /// Nil when the solver has no drag of its own: the caller then moves the points and calls `solve`
+    /// with them held, which gives the same kind of answer, more slowly.
+    func drag(_ document: CAD.Document, targets: [CAD.ID: SIMD2<Double>]) throws -> CAD.SolveResult?
+
     /// Degrees of freedom and the status of every entity, for the geometry as it is.
     func analyze(_ document: CAD.Document) -> CAD.ConstraintAnalysis
+}
+
+extension ConstraintSolver {
+    public func drag(_ document: CAD.Document, targets: [CAD.ID: SIMD2<Double>]) throws -> CAD.SolveResult? {
+        nil
+    }
 }
 
 extension CAD {

@@ -77,6 +77,9 @@ public struct CommandOutput: Sendable {
     /// Constraints the command proposes from the way its input was given (step 9.5). The session adds
     /// the ones its `InferenceOptions` allow.
     public var inferred: [InferredConstraint] = []
+    /// True when the command has already run the solve step itself (DRAG, step 9.7), so the session does
+    /// not solve again.
+    var isSolved = false
 
     public init(messages: [String] = [], createdIDs: [CAD.ID] = []) {
         self.messages = messages

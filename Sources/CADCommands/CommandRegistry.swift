@@ -71,6 +71,7 @@ public struct CommandRegistry: Sendable {
         try! r.register(ExtendCommand())
         try! r.register(FilletCommand())
         try! r.register(ChamferCommand())
+        try! r.register(DragCommand())
         try! r.register(LayerCommand())
         try! r.register(LinetypeCommand())
         try! r.register(ChpropCommand())

@@ -275,7 +275,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | --- | --- |
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
-| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS (PAR), CONSTRUCTION, PARAM, PARAMDEL |
+| Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS (PAR), DRAG (DR), CONSTRUCTION, PARAM, PARAMDEL |
 | General | UNDO (U), REDO, INFER, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
@@ -795,7 +795,7 @@ Needs the solver chosen in the solver track.
 | 9.4 ✅ | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 ✅ | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
 | 9.6 ✅ | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
-| 9.7 | Dragging with live solving | A drag update meets the time budget below |
+| 9.7 ✅ | Dragging with live solving | A drag update meets the time budget below |
 
 Step 9.1 is implemented, with its tests written and run (`SolverTests`).
 
@@ -986,6 +986,30 @@ Moved 1 object by 20,30; released #7 (fixed)
 - **One step.** Everything a modify command does to constraints is part of its transaction: one undo step, and a refusal leaves the document unchanged.
 
 The demo has a Modify and Constraints group: Move and Release, Rotate (a quarter turn, then a turn that is refused until `RELEASE`), Scale (a number scaled, a parameter that needs `RELEASE`), Copy and Array, Symmetric Mirror, Trim and Extend, and Fillet, Chamfer and Offset (each with its size edited).
+
+Step 9.7 is implemented, with its tests written and run (`DragTests`). Dragging is a command like any other, so it follows the single API: the app previews it while the mouse moves and executes it when the button is released.
+
+```text
+DRAG #4.end 60,40         the end of line #4 toward 60,40
+DR #12 @10,0              a point (or POINT object), 10 to the right of where it is
+DRAG #4 50,0 @10,5        line #4, all its points by the move from 50,0 to 60,5
+```
+
+```swift
+// While the mouse moves: the live solve, nothing is changed.
+let live = await session.preview("DRAG #4.end \(x),\(y)", pixelSize: pixelSize)
+// On release: the same geometry, one undo step.
+await session.execute("DRAG #4.end \(x),\(y)")
+```
+
+- **What moves.** With one point after the reference, the reference is a point of the model (`#12`, `#4.start`, `#4.end`, `#4.center`, a POINT object) and the point is where it is pulled to; a relative point is measured from where it is. With two points the reference is an object and all its points are pulled by the difference. Unlike MOVE, DRAG never takes objects apart: a shared point takes every object that uses it.
+- **How it solves.** The solver starts from the geometry as it is, where the constraints hold, and adds equations that hold the dragged points at their targets. The minimum-norm Newton step then moves along what the constraints allow, so a fully sized shape only moves, a free one stretches as little as it can, and a linkage turns. When a target cannot be reached (a fixed point, a line of driving length), the dragged points are put at their targets and the smallest change that meets the constraints takes them back to the nearest place they may be; the message says where they stopped. A drag is never refused because of constraints and removes none. FIXED holds where things are.
+- **The same live and on release.** `preview` and `execute` run the same command on the same document, so what the user saw while dragging is what is committed. Each update starts from the document, not from the previous update, so a drag does not drift.
+- **Solver protocol.** `ConstraintSolver.drag(_:targets:)` returns the `SolveResult` of a drag, dragged points included. It defaults to nil for solvers that have no drag of their own; DRAG then moves the points and calls `solve` with them held.
+- **Time budget.** `testDragUpdateMeetsTheTimeBudget` builds the drawing of the budget, 500 entities with constraints in connected groups of up to 100 (two chains of 16 sized rectangles, one of them fixed, three chains of 25 rectangles with level and upright sides only, and free lines), and times 50 `preview("DRAG ...")` updates from the far corner of each chain. In a release build (`swift test -c release -Xswiftc -enable-testing --filter DragTests`) the mean is about 2 ms and the worst about 8 ms, under the 16 ms budget; a debug build is checked only loosely, as it is many times slower.
+- **Solver speed.** To get there, the Newton step keeps the Jacobian as sparse rows and builds `J Jᵀ` only from rows that share a variable, solving the damped system by Cholesky on one flat array. A step that improves the residuals by less than a part in 10¹² ends the iterations. Redundancy is checked only when the constraints of a group changed, not when only points moved.
+
+The demo has a Dragging group: Shared Point, Sized Rectangle Moves, Rectangle Stretches, Out of Reach, Four-Bar Linkage and Drag an Object. The title bar has a Drag tool: click an end or a center, move the mouse to see the constraints solved live (in orange), and click to drop.
 
 ### Phase 10. Annotation
 
