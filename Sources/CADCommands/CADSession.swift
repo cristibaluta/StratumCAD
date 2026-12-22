@@ -1,4 +1,5 @@
 import CADModel
+import CADSolver
 import CADJSON
 
 /// A message for the app: an error pointing at a token, or information from a command.
@@ -25,6 +26,9 @@ public struct CommandResult: Sendable {
     public var changes: CAD.ChangeSet
     public var messages: [CommandMessage]
     public var createdIDs: [CAD.ID]
+    /// When the constraint solver refused the command: the constraints that conflict, or that would
+    /// over-constrain the geometry (see `CAD.SolverError`). Empty otherwise.
+    public var conflicts: [CAD.ID] = []
 
     public var errorMessage: CommandMessage? {
         messages.first { $0.severity == .error }
@@ -62,15 +66,20 @@ public struct PreviewResult: Sendable {
 public actor CADSession {
     private let store: CAD.DocumentStore
     public nonisolated let registry: CommandRegistry
+    /// Solves the constraints at the end of every command (step 9.1).
+    public nonisolated let solver: any ConstraintSolver
     private var parameters: CAD.GlobalParameters
 
     /// `parameters` are the global parameters (see `CAD.GlobalParameters`) that commands can use.
+    /// `solver` keeps the constraints satisfied after every command; it can be swapped (spec "Build or buy").
     public init(document: CAD.Document = CAD.Document(),
                 registry: CommandRegistry = .standard,
-                parameters: CAD.GlobalParameters = CAD.GlobalParameters()) {
+                parameters: CAD.GlobalParameters = CAD.GlobalParameters(),
+                solver: any ConstraintSolver = CAD.NewtonSolver()) {
         self.store = CAD.DocumentStore(document: document)
         self.registry = registry
         self.parameters = parameters
+        self.solver = solver
     }
 
     // MARK: reading
@@ -130,9 +139,13 @@ public actor CADSession {
 
         let command = prepared.command
         let invocation = prepared.invocation
+        let solver = self.solver
         do {
             let outcome = try await store.perform(input.trimmed) { (tx: inout CAD.Transaction) throws -> CommandOutput in
-                try command.run(invocation, in: &tx)
+                let before = tx.document
+                let output = try command.run(invocation, in: &tx)
+                try SolveStep.run(solver, before: before, in: &tx)
+                return output
             }
             return CommandResult(
                 succeeded: true,
@@ -279,6 +292,13 @@ public actor CADSession {
         parameters = try CAD.JSON.decodeParameters(json)
     }
 
+    // MARK: constraints
+
+    /// Degrees of freedom left in the document, and which entities are fully constrained (step 9.1).
+    public func constraintAnalysis() async -> CAD.ConstraintAnalysis {
+        solver.analyze(await store.snapshot().document)
+    }
+
     // MARK: preview
 
     /// The shapes the command would make, without changing the document: no revision, no undo step.
@@ -297,8 +317,12 @@ public actor CADSession {
             }
             let command = prepared.command
             let invocation = prepared.invocation
+            let solver = self.solver
             let dry = try await store.dryRun { (tx: inout CAD.Transaction) throws -> CommandOutput in
-                try command.run(invocation, in: &tx)
+                let before = tx.document
+                let output = try command.run(invocation, in: &tx)
+                try SolveStep.run(solver, before: before, in: &tx)
+                return output
             }
             let document = dry.document
             var shapes: [PreviewShape] = []
@@ -352,6 +376,8 @@ public actor CADSession {
             return CommandMessage(.error, e.description)
         case let e as CAD.TransactionError:
             return CommandMessage(.error, e.description)
+        case let e as CAD.SolverError:
+            return CommandMessage(.error, e.description)
         default:
             return CommandMessage(.error, "\(error)")
         }
@@ -362,6 +388,7 @@ public actor CADSession {
                       revision: await store.currentRevision,
                       changes: CAD.ChangeSet(),
                       messages: [Self.message(for: error)],
-                      createdIDs: [])
+                      createdIDs: [],
+                      conflicts: (error as? CAD.SolverError)?.constraints ?? [])
     }
 }

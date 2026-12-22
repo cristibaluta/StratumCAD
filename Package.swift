@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// Layer order (spec "Architecture"): Geometry <- Model <- Solver / JSON / Commands.
+// Layer order (spec "Architecture"): Geometry <- Model <- Solver / JSON <- Commands.
 // None of these targets import a UI framework, so they build on macOS, iOS and Linux.
 // Module names carry a `CAD` prefix to avoid clashing with generic names like `Model` or `JSON`;
 // they all contribute to the single `CAD` namespace, and `StratumCAD` re-exports them.
@@ -19,7 +19,7 @@ var package = Package(
         .target(name: "CADModel", dependencies: ["CADGeometry"]),
         .target(name: "CADSolver", dependencies: ["CADModel"]),
         .target(name: "CADJSON", dependencies: ["CADModel"]),
-        .target(name: "CADCommands", dependencies: ["CADModel", "CADJSON"]),
+        .target(name: "CADCommands", dependencies: ["CADModel", "CADSolver", "CADJSON"]),
         .target(
             name: "StratumCAD",
             dependencies: ["CADGeometry", "CADModel", "CADSolver", "CADJSON", "CADCommands"]

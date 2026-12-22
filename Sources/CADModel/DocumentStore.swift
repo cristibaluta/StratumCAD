@@ -53,6 +53,12 @@ extension CAD {
             self.document = document
         }
 
+        /// What the operations applied so far have changed (the constraint solver reads it to know which
+        /// groups to solve, and what the command has just placed).
+        public var pendingChanges: ChangeSet {
+            changes
+        }
+
         /// A new ID for an object the command is about to add. IDs are never reused.
         public mutating func allocateID() -> ID {
             document.ids.allocate()

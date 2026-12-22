@@ -789,13 +789,57 @@ Needs the solver chosen in the solver track.
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| 9.1 | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
+| 9.1 ✅ | Solver connected behind the protocol, reporting degrees of freedom and conflicts | A conflicting constraint is refused, names the set, and changes nothing |
 | 9.2 | GEOMCONSTRAINT for each geometric constraint | Each constraint solves and survives save and load |
 | 9.3 | DIMCONSTRAINT: driving and driven dimensions | Editing a dimension value moves the geometry |
 | 9.4 | Expression parser and parameter evaluation, with cycle rejection | `pocket_w = stock_w - 2 * margin` updates when `stock_w` changes |
 | 9.5 | Inferred constraints from snaps and typed values, shown in the preview and switchable | `REC` with typed sizes gives the constraints shown in "From input to constraints" |
 | 9.6 | The constraint policies for the modify commands (see the table above) | Each modify command keeps or removes constraints as that table says |
 | 9.7 | Dragging with live solving | A drag update meets the time budget below |
+
+Step 9.1 is implemented, with its tests written and run (`SolverTests`).
+
+The solver sits behind `ConstraintSolver` (step S.1, in the `CADSolver` target):
+
+```swift
+public protocol ConstraintSolver: Sendable {
+    func solve(_ document: CAD.Document, previous: CAD.Document?, changed: Set<CAD.ID>?, held: Set<CAD.ID>) throws -> CAD.SolveResult
+    func analyze(_ document: CAD.Document) -> CAD.ConstraintAnalysis
+}
+```
+
+A solver never edits the document. `solve` returns new point positions, circle radii and driven dimension values (`CAD.SolveResult`), and the session applies them as operations of the running command's transaction. They belong to the command's undo step, the preview shows them, and a refusal throws before anything is committed. `CADSession(solver:)` takes any implementation; the default is `CAD.NewtonSolver`, written in Swift, so the library has no C++ dependency yet. PlaneGCS (S.2) can be put behind the same protocol later, and the choice (S.4) is still open.
+
+After every command that touches constrained geometry (points or entities added or changed, or constraints added or changed), the session solves:
+
+- **Groups.** Unknowns are point coordinates and circle radii; every arc adds one equation (its ends are equally far from its center). Constraints connect unknowns into groups, and only the groups that the command touched are solved.
+- **Smallest move.** A damped Newton method (Levenberg–Marquardt) with the minimum-norm step starts from the current geometry, so shapes move as little as they can and do not flip. What the command has just placed (moved points, a circle whose radius changed) is held first; only when the constraints cannot be met that way is it moved too. A horizontal constraint on a line from 0,0 to 100,10 moves both ends by 5.
+- **Fixed.** FIXED holds points (and a circle's radius, and an arc's start and end direction) where they were before the command, so a command cannot move fixed geometry.
+- **Driven dimensions** are measured after the solve, and their stored values are updated.
+- **Conflicts.** When the constraints cannot all be met, the command is refused with `CAD.SolverError` of kind `.conflicting`, and the document is unchanged. The set is found by adding the constraints oldest first until they fail (the last one added is the culprit), then dropping every earlier constraint that the conflict does not need, so it is a smallest set. Constraints in the same group that have nothing to do with the conflict are left out. The message names the set ("the constraints #8, #9 and #10 conflict ..."), and `CommandResult.conflicts` lists the IDs.
+- **Redundancy.** A constraint that only repeats what others already fix (a second horizontal, a horizontal on two points that are already fixed level) is refused as `.redundant`, naming it and the constraints it repeats. It is found from the rank of the Jacobian at the solution, as in Fusion 360, where such a constraint would over-constrain the sketch.
+- **Unsupported.** A constraint on a path, a spline, a raw record or the wrong kind of curve (parallel with a circle) is refused as `.unsupported` when it is added or changed. One that is loaded from a file is listed in the analysis and not solved.
+
+| Constraint | References | Equations |
+| --- | --- | --- |
+| coincident | two points; a point and a line (on the infinite line), circle or arc | 2; 1 |
+| horizontal, vertical | a line, or two points | 1 |
+| parallel, perpendicular | two lines | 1 (sine or cosine of the angle) |
+| tangent | a line and a circle or arc (on the side it is on now); two circles or arcs (outside or inside, whichever is nearer now) | 1 |
+| concentric | two circles or arcs | 2 |
+| equal | two lines (length), or two circles or arcs (radius) | 1 |
+| midpoint | a point and a line | 2 |
+| symmetric | two points and a line | 2 |
+| collinear | two lines | 2 |
+| fixed | a point, line, circle or arc | 2 per point (+1 radius; an arc: center, start and the direction of its end) |
+| distance | a line; two points; a point and a line | 1 |
+| horizontalDistance, verticalDistance | a line, or two points (signed: second minus first) | 1 |
+| angle | two lines (signed, radians, from the first to the second) | 1 |
+| radius, diameter | a circle or arc | 1 |
+
+`session.constraintAnalysis()` (or `snapshot.constraintAnalysis()`) gives `CAD.ConstraintAnalysis`. It has the degrees of freedom of the whole document: 2 per point and 1 per circle radius, less the rank of the equations, so a free rectangle has 8, one with horizontal and vertical sides has 4, and with a fixed corner and a width and height it has 0. It also has the status of every entity (`.fullyConstrained` when none of its points or its radius can move), the groups with their constraints, entities and degrees of freedom, and the unsupported constraints. An entity is fully constrained when each of its unknowns lies in the row space of the Jacobian.
+
+No command makes constraints until step 9.2 (GEOMCONSTRAINT). The tests register a test-only command that stores one, which is how the done-when is checked. Without constraints nothing changes: the solve step returns at once. Until the policies of step 9.6, modify commands simply run the solver afterwards: SCALE of a circle with a driving radius leaves the radius at its dimension, and MOVE cannot move a fixed point.
 
 ### Phase 10. Annotation
 
@@ -835,7 +879,7 @@ Needs the solver chosen in the solver track.
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| S.1 | Solver protocol agreed against the constraint types from step 1.6 | The protocol compiles with a stub |
+| S.1 ✅ | Solver protocol agreed against the constraint types from step 1.6 | The protocol compiles with a stub |
 | S.2 | Prototype of the first candidate (PlaneGCS) on the target platform | It builds and solves a small test |
 | S.3 | A constrained rectangle and a tangent slot solve and drag | Both work with live dragging |
 | S.4 | Solver chosen, license checked, D-Cubed quote compared | Decision recorded |

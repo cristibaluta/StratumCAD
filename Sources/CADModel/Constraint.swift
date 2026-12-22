@@ -1,5 +1,5 @@
 extension CAD {
-    /// Constraints and dimensions. Stored only; the solver arrives in phase 9.
+    /// Constraints and dimensions, stored by reference to IDs. `CADSolver` solves them (step 9.1).
     public struct Constraint: Sendable, Equatable {
         public enum Kind: String, Sendable, Codable, CaseIterable {
             // geometric
