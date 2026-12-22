@@ -197,6 +197,15 @@ struct ContentView: View {
                     demoButton("Undo and Redo (Erase)") { DemoReferences().demoUndoRedo() }
                     demoButton("Bad References") { DemoReferences().demoBadReferences() }
                 }
+                Section("Layers") {
+                    demoButton("Current Layer") { DemoLayers().demoCurrentLayer() }
+                    demoButton("Hide and Freeze") { DemoLayers().demoHideAndFreeze() }
+                    demoButton("Lock a Layer") { DemoLayers().demoLock() }
+                    demoButton("Change Properties") { DemoLayers().demoChangeProperties() }
+                    demoButton("Construction Geometry") { DemoLayers().demoConstruction() }
+                    demoButton("Rename and Delete Layers") { DemoLayers().demoRenameAndDelete() }
+                    demoButton("Bad Input (Layers)") { DemoLayers().demoBadInput() }
+                }
                 Section("Parameters") {
                     demoButton("Plate With a Pocket") { DemoParameters().demoPlate() }
                     demoButton("Angles and Units") { DemoParameters().demoAnglesAndUnits() }

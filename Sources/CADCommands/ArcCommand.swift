@@ -67,7 +67,7 @@ struct ArcCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         let id = tx.allocateID()
         let curve = CAD.Curve.arc(center: pointIDs[1],
                                   start: pointIDs[0],

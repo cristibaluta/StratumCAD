@@ -79,7 +79,7 @@ struct SlotCommand: CADCommand {
             .line(start: cornerIDs[2], end: cornerIDs[3]),
             .arc(center: centerIDs[0], start: cornerIDs[3], end: cornerIDs[0], ccw: true)
         ]
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var segmentIDs: [CAD.ID] = []
         for curve in curves {
             let id = tx.allocateID()

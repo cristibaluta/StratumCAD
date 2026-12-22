@@ -114,6 +114,9 @@ enum DocumentEncoder {
         if let app = doc.header.appVersion {
             root.add("appVersion", .string(app))
         }
+        if let current = doc.header.currentLayer {
+            root.add("currentLayer", id(current))
+        }
 
         var tables = Builder()
         tables.add("layers", .array(try doc.tables.layers.keys.sorted().map { key in

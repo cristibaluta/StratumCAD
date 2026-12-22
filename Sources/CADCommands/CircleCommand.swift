@@ -45,7 +45,7 @@ struct CircleCommand: CADCommand {
             try tx.apply(.addPoint(id: centerID, CAD.Point(input.center.position)))
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         let id = tx.allocateID()
         let curve = CAD.Curve.circle(center: centerID, radius: input.radius)
         try tx.apply(.addEntity(id: id, CAD.Entity(curve: curve, layer: layer)))

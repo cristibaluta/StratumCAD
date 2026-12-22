@@ -76,6 +76,14 @@ extension CAD {
             modelSpace.points[point]?.position
         }
 
+        /// The layer new objects are drawn on: the header's current layer, or layer `0` when none is set.
+        public var currentLayerID: ID {
+            if let id = header.currentLayer, tables.layers[id] != nil {
+                return id
+            }
+            return tables.layerZeroID
+        }
+
         // MARK: Tables
 
         @discardableResult
@@ -190,6 +198,11 @@ extension CAD {
                     issues.append(e)
                 } catch {
                 }
+            }
+            if let current = header.currentLayer, tables.layers[current] == nil {
+                issues.append(ModelError(.unknownLayer,
+                                         "the current layer #\(current) does not exist",
+                                         object: current))
             }
 
             // Model space

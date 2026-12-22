@@ -257,11 +257,13 @@ enum DocumentDecoder {
         }
         let libraryVersion: String = try root.optional("libraryVersion", readString) ?? "unknown"
         let appVersion: String? = try root.optional("appVersion", readString)
+        let currentLayer: CAD.ID? = try root.optional("currentLayer", readID)
         let header = CAD.Header(schemaVersion: version,
                                 units: units,
                                 tolerances: tolerances,
                                 appVersion: appVersion,
-                                libraryVersion: libraryVersion)
+                                libraryVersion: libraryVersion,
+                                currentLayer: currentLayer)
 
         // tables
         var layers: [CAD.ID: CAD.Layer] = [:]

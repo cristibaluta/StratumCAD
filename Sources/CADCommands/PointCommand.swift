@@ -34,7 +34,7 @@ struct PointCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var created: [CAD.ID] = []
         for pointID in pointIDs {
             let id = tx.allocateID()

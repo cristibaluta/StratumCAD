@@ -15,17 +15,21 @@ extension CAD {
         public var tolerances: Tolerances
         public var appVersion: String?
         public var libraryVersion: String
+        /// The layer new objects are drawn on (AutoCAD's CLAYER). Nil means layer `0`.
+        public var currentLayer: ID?
 
         public init(schemaVersion: Int = CAD.currentSchemaVersion,
                     units: LengthUnit = .millimetre,
                     tolerances: Tolerances = .standard,
                     appVersion: String? = nil,
-                    libraryVersion: String = "0.1.0") {
+                    libraryVersion: String = "0.1.0",
+                    currentLayer: ID? = nil) {
             self.schemaVersion = schemaVersion
             self.units = units
             self.tolerances = tolerances
             self.appVersion = appVersion
             self.libraryVersion = libraryVersion
+            self.currentLayer = currentLayer
         }
     }
 }

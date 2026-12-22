@@ -101,7 +101,7 @@ struct PlineCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var segmentIDs: [CAD.ID] = []
         var startVertex = 0
         for (index, segment) in input.segments.enumerated() {

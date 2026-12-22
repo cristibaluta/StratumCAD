@@ -51,7 +51,7 @@ struct PolygonCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var created: [CAD.ID] = []
         for i in 0..<pointIDs.count {
             let id = tx.allocateID()

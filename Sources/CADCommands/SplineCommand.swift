@@ -48,7 +48,7 @@ struct SplineCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         let id = tx.allocateID()
         let curve = CAD.Curve.spline(fit: pointIDs, isClosed: input.closes)
         try tx.apply(.addEntity(id: id, CAD.Entity(curve: curve, layer: layer)))

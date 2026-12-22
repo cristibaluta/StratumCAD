@@ -50,7 +50,7 @@ struct LineCommand: CADCommand {
             segments.append((pointIDs[pointIDs.count - 1], pointIDs[0]))
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var created: [CAD.ID] = []
         for (start, end) in segments {
             let id = tx.allocateID()

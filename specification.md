@@ -276,7 +276,7 @@ Selection, snapping and hit testing are part of the library, because they decide
 | Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT, DIMCONSTRAINT, DIM, PARAMETERS, CONSTRUCTION, PARAM, PARAMDEL |
-| General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), IMPORT, EXPORT |
+| General | UNDO (U), REDO, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
 
@@ -730,9 +730,58 @@ The demo's Modify group has Fillet, Fillet a Rectangle, Fillet and Extend, Fille
 
 | Step | Delivers |
 | --- | --- |
-| 8.1 | LAYER: create, rename, set current, color, hide, freeze, lock; hidden and frozen layers are not drawn, locked layers cannot be edited |
-| 8.2 | Changing the layer, color, linetype and lineweight of a selection |
-| 8.3 | CONSTRUCTION: flag objects as construction geometry |
+| 8.1 ✅ | LAYER: create, rename, set current, color, hide, freeze, lock; hidden and frozen layers are not drawn, locked layers cannot be edited |
+| 8.2 ✅ | Changing the layer, color, linetype and lineweight of a selection |
+| 8.3 ✅ | CONSTRUCTION: flag objects as construction geometry |
+
+Phase 8 is implemented, with its tests written and run (`LayerCommandTests`).
+
+Step 8.1. `LAYER` (`LA`) does one thing per command, and each command is one undo step:
+
+```text
+LAYER NEW walls holes         two new layers: colour 7, continuous, default lineweight
+LAYER MAKE walls              makes walls current, creating it when it does not exist
+LAYER SET walls               makes walls current: new objects are drawn on it
+LAYER RENAME walls outline
+LAYER COLOR 1 walls holes     1 to 255, red, yellow, green, cyan, blue, magenta, white, or "#FF8000"
+LAYER LTYPE dashed walls      a linetype made with LINETYPE, or CONTINUOUS
+LAYER LWEIGHT 0.35 walls      in mm, or DEFAULT
+LAYER OFF walls               hidden (ON shows it again)
+LAYER FREEZE walls            not drawn either (THAW undoes it)
+LAYER LOCK walls              its objects cannot be changed (UNLOCK undoes it)
+LAYER DELETE walls
+```
+
+Layer names are not case sensitive and may not contain `< > / \ " : ; ? * | , =` or a backquote; a name with spaces goes in quotes (`"Outer walls"`), and layer `0` is written `0`. The actions that take several names change all of them or, when one is refused, none. A name that already exists, a layer that does not, `BYLAYER` as a layer colour and an unknown linetype are refused, pointing at the token.
+
+The current layer is stored in the header (`Header.currentLayer`, nil for layer `0`, like AutoCAD's CLAYER) and saved as `"currentLayer": id` at the top of the native file when it is not layer `0`; `Document.currentLayerID` gives it, and validation refuses a current layer that does not exist. Every drawing command (LINE, POINT, CIRCLE, ARC, RECTANG, POLYGON, PLINE, SLOT, SPLINE, GEAR) draws on it; modify commands keep the layer of the objects they start from. A frozen layer cannot be made current and the current layer cannot be frozen; it can be turned off (the message says new objects will not be seen) and locked (as in AutoCAD, drawing on a locked layer is allowed; changing what is on it is not). DELETE refuses layer `0`, the current layer and a layer that objects are on (the message names the first one); RENAME refuses layer `0`.
+
+Hidden and frozen layers are not drawn, picked, selected or snapped to, and objects on them are not edges for TRIM and EXTEND unless named. Objects on a locked layer are refused by ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR, ARRAY, OFFSET, TRIM, EXTEND, FILLET, CHAMFER, CHPROP and CONSTRUCTION; they can still be picked, snapped to and used as edges. A change to a layer puts the layer in the change set, and `entitiesToRebuild(in:)` returns every object on it.
+
+`LINETYPE` (`LT`) makes linetypes for layers and objects to use: `LINETYPE NEW dashed 10 -5` (positive dash, negative gap, 0 dot, in the drawing unit and kept in mm) and `LINETYPE DELETE dashed`, which is refused while a layer or an object uses it. A layer with no linetype is continuous, so CONTINUOUS, BYLAYER and BYBLOCK are reserved names.
+
+Step 8.2. `CHPROP` takes the objects as leading `#12` references (a polyline or slot whole when any one of its segments is named), then one or more properties, each once:
+
+```text
+CHPROP #4 #6 LAYER walls                         to the layer walls (LA)
+CHPROP #4 COLOR 1 LWEIGHT 0.5                    a colour (C) and a lineweight in mm (LW) of its own
+CHPROP #4 C "#FF8000" LT dashed                  a true colour in quotes, and a linetype (LT)
+CHPROP #4 C BYLAYER LT BYLAYER LW BYLAYER        back to the properties of the layer
+```
+
+Colours are those of LAYER plus BYLAYER and BYBLOCK. A lineweight is in mm whatever the drawing unit, from 0 to 10. Objects on a locked layer are refused; objects may be moved onto a locked, hidden or frozen layer. Only objects whose properties really change are changed, and a command that changes nothing succeeds with a message and makes no revision. One command is one undo step. The render batch already resolves "by layer" colour, linetype and lineweight per run.
+
+Step 8.3. `CONSTRUCTION` flags objects as construction geometry:
+
+```text
+CONSTRUCTION #4 #6        toggles: all become construction, or all normal when all already were
+CONSTRUCTION ON #4 #6     construction
+CONSTRUCTION OFF #4       normal again
+```
+
+A polyline or slot is taken whole; objects on a locked layer are refused; one command is one undo step. Construction geometry is marked on its render batch runs (`isConstruction`), so the app draws it in its own style, and it will never be sent to CAM (phase 12). It can still be picked, selected, snapped to and used as an edge.
+
+The demo has a Layers group: Current Layer, Hide and Freeze, Lock a Layer, Change Properties, Construction Geometry (drawn dashed), Rename and Delete Layers, and Bad Input (Layers).
 
 ### Phase 9. Constraints and parameters
 

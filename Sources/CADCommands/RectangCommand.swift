@@ -52,7 +52,7 @@ struct RectangCommand: CADCommand {
             }
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var created: [CAD.ID] = []
         for i in 0..<4 {
             let id = tx.allocateID()

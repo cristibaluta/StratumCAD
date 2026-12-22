@@ -152,7 +152,7 @@ struct GearCommand: CADCommand {
             curves.append(.circle(center: centerID, radius: bore / 2))
         }
 
-        let layer = tx.document.tables.layerZeroID
+        let layer = tx.document.currentLayerID
         var created: [CAD.ID] = []
         for curve in curves {
             let id = tx.allocateID()

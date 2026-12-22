@@ -93,6 +93,19 @@ public struct ArgumentCursor {
         return value * (unit ?? defaultUnit).millimetresPerUnit
     }
 
+    /// A length in millimetres where a plain number is millimetres whatever the drawing unit, as for
+    /// lineweights. A parameter or expression may be given: a length keeps its value, an angle is refused.
+    public mutating func millimetres(_ what: String) throws -> Double {
+        if let found = try takeParameterValue() {
+            switch found.quantity.kind {
+            case .length, .scalar: return found.quantity.value
+            case .angle: throw error("\(what) is a length, but \"\(found.token.text)\" is an angle", at: found.token)
+            }
+        }
+        let (value, unit, _) = try numeric(what)
+        return value * (unit ?? .millimetre).millimetresPerUnit
+    }
+
     /// A plain number. A parameter or expression must give a plain number too, not a length or an angle.
     public mutating func number(_ what: String) throws -> Double {
         if let found = try takeParameterValue() {
