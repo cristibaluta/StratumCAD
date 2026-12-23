@@ -425,4 +425,35 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(preview.liveDimensions.first?.typedValue ?? 0, 2, accuracy: 1e-9)
         XCTAssertEqual(preview.liveDimensions.first?.graphic.text, "2")
     }
+
+    func testLiveDimensionsAtTheViewZoom() async throws {
+        let session = CADSession()
+        let fine = await session.preview("LINE 0,0 40,0", pixelSize: 0.05, dimensionPixelSize: 0.5)
+        let coarse = await session.preview("LINE 0,0 40,0", pixelSize: 0.05)
+        let fineOffset = abs(fine.liveDimensions.first?.labelPosition.y ?? 0)
+        let coarseOffset = abs(coarse.liveDimensions.first?.labelPosition.y ?? 0)
+        XCTAssertEqual(fineOffset, coarseOffset * 10, accuracy: 1e-9)
+        XCTAssertEqual(fine.liveDimensionBatch.pixelSize, 0.5)
+    }
+
+    func testObjectDimensions() async throws {
+        let session = CADSession()
+        let context = CAD.LiveDimensionContext(style: .standard, pixelSize: 0.2)
+        let line = try await created(session, "LINE 0,0 40,0")
+        _ = try await created(session, "CIRCLE 100,0 10")
+        _ = try await created(session, "ARC C 0,100 20,100 0,120")
+        _ = try await created(session, "TEXT 0,-50 Hello")
+        var snapshot = await session.snapshot()
+        var dimensions = snapshot.document.objectDimensions(context: context)
+        XCTAssertEqual(dimensions.map { $0.role }, [.length, .diameter, .radius])
+        XCTAssertEqual(dimensions.map { $0.graphic.text }, ["40", "Ø20", "R20"])
+        XCTAssertEqual(snapshot.objectDimensionBatch(context: context).dimensions.count, 3)
+        XCTAssertEqual(snapshot.document.objectDimensions(of: [line], context: context).count, 1)
+
+        // A size that a dimension constraint shows is not shown twice
+        await run(session, "DCON A #\(line) 40")
+        snapshot = await session.snapshot()
+        dimensions = snapshot.document.objectDimensions(context: context)
+        XCTAssertEqual(dimensions.map { $0.role }, [.diameter, .radius])
+    }
 }

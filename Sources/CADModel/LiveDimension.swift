@@ -141,3 +141,84 @@ extension CAD {
         }
     }
 }
+
+extension CAD.Document {
+    /// The sizes of finished objects, laid out like live dimensions: the length of every line, the diameter of
+    /// every circle and the radius of every arc. They are annotations only, not constraints: nothing is stored.
+    /// Objects that are hidden, on a hidden or frozen layer, or construction geometry are left out, and so are
+    /// sizes a dimension constraint already shows. `ids` limits them to some objects.
+    public func objectDimensions(of ids: Set<CAD.ID>? = nil,
+                                 context: CAD.LiveDimensionContext) -> [CAD.LiveDimension] {
+        // What the dimension constraints already show: an object (a radius, a line's length) or a pair of points
+        var shownObjects = Set<CAD.ID>()
+        var shownPairs = Set<[CAD.ID]>()
+        for constraint in modelSpace.constraints.values where constraint.kind.isDimension {
+            if constraint.refs.count == 1 {
+                shownObjects.insert(constraint.refs[0])
+            } else {
+                shownPairs.insert(constraint.refs.sorted())
+            }
+        }
+
+        var out: [CAD.LiveDimension] = []
+        let keys = (ids.map { Array($0) } ?? Array(modelSpace.entities.keys)).sorted()
+        for id in keys {
+            guard let entity = modelSpace.entities[id],
+                  entity.isVisible,
+                  !entity.isConstruction,
+                  let layer = tables.layers[entity.layer],
+                  !layer.isHidden,
+                  !layer.isFrozen,
+                  !shownObjects.contains(id) else {
+                continue
+            }
+            switch entity.curve {
+            case let .line(s, e):
+                guard !shownPairs.contains([s, e].sorted()),
+                      let a = position(of: s),
+                      let b = position(of: e),
+                      a.distance(to: b) > 1e-9 else {
+                    continue
+                }
+                if let length = CAD.LiveDimension.line(from: a, to: b, context: context).first {
+                    out.append(length)
+                }
+            case let .circle(c, r):
+                guard let center = position(of: c) else {
+                    continue
+                }
+                out.append(CAD.LiveDimension.round(center: center, radius: r, diameter: true, context: context))
+            case let .arc(c, s, e, ccw):
+                guard let center = position(of: c), let start = position(of: s), let end = position(of: e) else {
+                    continue
+                }
+                let a0 = ccw ? (start - center).angle : (end - center).angle
+                let a1 = ccw ? (end - center).angle : (start - center).angle
+                let sweep = CAD.ccwSweep(from: a0, to: a1)
+                let middle = SIMD2<Double>.polar(radius: 1, angle: a0 + sweep / 2)
+                out.append(CAD.LiveDimension.round(center: center,
+                                                   radius: center.distance(to: start),
+                                                   diameter: false,
+                                                   toward: center + middle,
+                                                   context: context))
+            default:
+                continue
+            }
+        }
+        return out
+    }
+}
+
+extension CAD.Snapshot {
+    /// `CAD.Document.objectDimensions` as a render batch: `dimensions` runs (with their `role`) and filled arrow
+    /// `triangles`. Entity runs are empty.
+    public func objectDimensionBatch(of ids: Set<CAD.ID>? = nil,
+                                     context: CAD.LiveDimensionContext,
+                                     origin: SIMD2<Double> = .zero) -> CAD.RenderBatch {
+        var batch = CAD.RenderBatch(origin: origin, pixelSize: context.pixelSize)
+        for dimension in document.objectDimensions(of: ids, context: context) {
+            batch.append(dimension.graphic, role: dimension.role)
+        }
+        return batch
+    }
+}

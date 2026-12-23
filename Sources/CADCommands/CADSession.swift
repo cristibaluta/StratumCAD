@@ -354,11 +354,14 @@ public actor CADSession {
     /// While the user moves the mouse, the app calls it with the cursor point as the last argument.
     /// The geometry and IDs are the same as `execute` would then produce.
     /// `pixelSize` (model units per pixel) and `origin` are passed on to the render batch in the result.
-    /// `dimensionStyle` lays out the live dimensions (see `PreviewResult.liveDimensions`).
+    /// `dimensionStyle` lays out the live dimensions (see `PreviewResult.liveDimensions`), at
+    /// `dimensionPixelSize` model units per screen pixel: the zoom of the view, for an app that flattens the
+    /// shapes finer than the screen. Nil uses `pixelSize`.
     public func preview(_ input: String,
                         pixelSize: Double = 1,
                         origin: SIMD2<Double> = .zero,
-                        dimensionStyle: CAD.DimensionStyle = .standard) async -> PreviewResult {
+                        dimensionStyle: CAD.DimensionStyle = .standard,
+                        dimensionPixelSize: Double? = nil) async -> PreviewResult {
         let current = await store.snapshot().document
         let units = current.header.units
         let parameters = commandParameters(for: current)
@@ -394,9 +397,11 @@ public actor CADSession {
             if let line = InferenceStep.message(dry.value.1) {
                 messages.append(line)
             }
-            let context = CAD.LiveDimensionContext(style: dimensionStyle, pixelSize: pixelSize, units: units)
+            let context = CAD.LiveDimensionContext(style: dimensionStyle,
+                                                   pixelSize: dimensionPixelSize ?? pixelSize,
+                                                   units: units)
             let live = LiveDimensions.of(command, invocation, output: dry.value.0, in: document, context: context)
-            var liveBatch = CAD.RenderBatch(origin: origin, pixelSize: pixelSize)
+            var liveBatch = CAD.RenderBatch(origin: origin, pixelSize: context.pixelSize)
             for dimension in live {
                 liveBatch.append(dimension.graphic, role: dimension.role)
             }
