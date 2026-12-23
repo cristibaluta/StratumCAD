@@ -9,6 +9,7 @@ extension CAD {
         case constraint(ID)
         case layer(ID)
         case linetype(ID)
+        case textStyle(ID)
         /// Parameter name, lowercased.
         case parameter(String)
         case header
@@ -105,6 +106,10 @@ extension CAD {
 
         case addLinetype(id: ID, Linetype)
         case removeLinetype(id: ID)
+
+        case addTextStyle(id: ID, TextStyle)
+        case removeTextStyle(id: ID)
+        case setTextStyle(id: ID, TextStyle)
 
         /// `at` is the position in the parameter list; nil appends.
         case addParameter(Parameter, at: Int?)

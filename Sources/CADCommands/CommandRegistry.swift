@@ -80,6 +80,10 @@ public struct CommandRegistry: Sendable {
         try! r.register(DimConstraintCommand())
         try! r.register(ParametersCommand())
         try! r.register(InferCommand())
+        try! r.register(StyleCommand())
+        try! r.register(TextCommand())
+        try! r.register(MtextCommand())
+        try! r.register(DimCommand())
         try! r.register(ParamCommand())
         try! r.register(ParamDeleteCommand())
         return r

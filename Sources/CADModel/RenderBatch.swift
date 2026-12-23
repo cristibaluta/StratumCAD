@@ -28,6 +28,22 @@ extension CAD {
             public var indexRange: Range<Int>
         }
 
+        /// One dimension annotation: its lines (extension and dimension lines, arrow outlines and text strokes)
+        /// in `indices`, and its filled arrowheads in `triangles`.
+        public struct DimensionRun: Sendable, Equatable {
+            /// The dimension constraint; nil for a live dimension of a preview.
+            public var constraint: ID?
+            public var kind: Constraint.Kind
+            /// Driving dimensions set the geometry, driven ones report it. Apps usually colour them apart.
+            public var isDriving: Bool
+            /// What a live dimension stands for; nil for the dimensions of the drawing.
+            public var role: LiveDimensionRole?
+            /// Range inside `RenderBatch.indices` (a line list).
+            public var indexRange: Range<Int>
+            /// Range inside `RenderBatch.triangles` (a triangle list).
+            public var triangleRange: Range<Int>
+        }
+
         public struct PointMarker: Sendable, Equatable {
             public var entity: ID
             public var layer: ID
@@ -47,9 +63,14 @@ extension CAD {
         public var points: [PointMarker]
         /// Visible entities that this version cannot draw yet.
         public var undrawn: [ID]
+        /// Dimension annotations (step 10.3), drawn from `indices` like the runs. Empty in the batch of the
+        /// drawing's entities: see `Snapshot.dimensionBatch` and `PreviewResult.liveDimensionBatch`.
+        public var dimensions: [DimensionRun]
+        /// Triangle list (three indices a triangle) that fills the arrowheads of `dimensions`.
+        public var triangles: [UInt32]
 
         public var isEmpty: Bool {
-            runs.isEmpty && points.isEmpty
+            runs.isEmpty && points.isEmpty && dimensions.isEmpty
         }
 
         public init(origin: SIMD2<Double> = .zero, pixelSize: Double = 1) {
@@ -60,6 +81,8 @@ extension CAD {
             self.runs = []
             self.points = []
             self.undrawn = []
+            self.dimensions = []
+            self.triangles = []
         }
 
         /// Builds the batch for `document`.
@@ -96,6 +119,28 @@ extension CAD {
                 guard let entity = space.entities[id],
                       let layer = document.tables.layers[entity.layer] else { continue }
                 guard entity.isVisible, !layer.isHidden, !layer.isFrozen else {
+                    continue
+                }
+                if case .text(let text) = entity.curve {
+                    // Text is drawn as the strokes of its glyphs, all in one run.
+                    guard let layout = document.textLayout(text) else {
+                        undrawn.append(id)
+                        continue
+                    }
+                    if let visible {
+                        let b = layout.bounds
+                        if b.max.x < visible.min.x || b.min.x > visible.max.x
+                            || b.max.y < visible.min.y || b.min.y > visible.max.y { continue }
+                    }
+                    let from = indices.count
+                    appendStrokes(layout.strokes)
+                    runs.append(Run(entity: id,
+                                    layer: entity.layer,
+                                    color: entity.color == .byLayer ? layer.color : entity.color,
+                                    linetype: entity.linetype ?? layer.linetype,
+                                    lineweight: entity.lineweight ?? layer.lineweight,
+                                    isConstruction: entity.isConstruction,
+                                    indexRange: from..<indices.count))
                     continue
                 }
                 guard let shape = entity.curve.primitive(position: { document.position(of: $0) }) else {
@@ -142,6 +187,50 @@ extension CAD {
                                 indexRange: from..<indices.count))
             }
         }
+    }
+}
+
+extension CAD.RenderBatch {
+    func local(_ p: SIMD2<Double>) -> SIMD2<Float> {
+        let d = p - origin
+        return SIMD2<Float>(Float(d.x), Float(d.y))
+    }
+
+    /// Adds open polylines to the vertices and the line list.
+    mutating func appendStrokes(_ strokes: [[SIMD2<Double>]]) {
+        for stroke in strokes where stroke.count >= 2 {
+            let first = UInt32(vertices.count)
+            for p in stroke {
+                vertices.append(local(p))
+            }
+            for i in 0..<(stroke.count - 1) {
+                indices.append(first + UInt32(i))
+                indices.append(first + UInt32(i + 1))
+            }
+        }
+    }
+
+    /// Adds a dimension annotation as one `DimensionRun`: its lines, the outlines of its arrows and the strokes of
+    /// its text as lines, and its arrows as filled triangles.
+    public mutating func append(_ graphic: CAD.DimensionGraphic, role: CAD.LiveDimensionRole? = nil) {
+        let from = indices.count
+        appendStrokes(graphic.segments.map { [$0.start, $0.end] })
+        appendStrokes(graphic.arrows.map { $0 + [$0[0]] })
+        appendStrokes(graphic.label.strokes)
+        let triangleStart = triangles.count
+        for arrow in graphic.arrows where arrow.count == 3 {
+            let first = UInt32(vertices.count)
+            for p in arrow {
+                vertices.append(local(p))
+            }
+            triangles += [first, first + 1, first + 2]
+        }
+        dimensions.append(DimensionRun(constraint: graphic.constraint,
+                                       kind: graphic.kind,
+                                       isDriving: graphic.isDriving,
+                                       role: role,
+                                       indexRange: from..<indices.count,
+                                       triangleRange: triangleStart..<triangles.count))
     }
 }
 

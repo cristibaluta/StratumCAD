@@ -49,8 +49,21 @@ extension CAD.Document {
             guard entity.isVisible,
                   let layer = tables.layers[entity.layer],
                   !layer.isHidden,
-                  !layer.isFrozen,
-                  let shape = entity.curve.primitive(position: { self.position(of: $0) }) else {
+                  !layer.isFrozen else {
+                continue
+            }
+            if case .text(let text) = entity.curve {
+                // Text is picked anywhere on the box around its lines.
+                guard let layout = textLayout(text) else {
+                    continue
+                }
+                let near = layout.distance(to: point)
+                if near.distance <= aperture {
+                    hits.append(CAD.PickHit(entity: id, point: near.point, distance: near.distance, parameter: 0))
+                }
+                continue
+            }
+            guard let shape = entity.curve.primitive(position: { self.position(of: $0) }) else {
                 continue
             }
             // Most objects are far away: the bounding box rules them out without a nearest point query.

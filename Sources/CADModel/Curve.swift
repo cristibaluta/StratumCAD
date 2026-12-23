@@ -27,7 +27,9 @@ extension CAD {
         /// A smooth curve through its fit points, in order. Closed means the last point joins back to the
         /// first, which is not repeated. Needs two points (three when closed).
         case spline(fit: [ID], isClosed: Bool)
-        // modeled now, drawn later: ellipse, text, hatch, dimension, insert
+        /// A TEXT or MTEXT object (step 10.2), placed at its insertion point.
+        case text(Text)
+        // modeled now, drawn later: ellipse, hatch, insert
         case raw(RawRecord)
 
         /// IDs of the points this curve uses.
@@ -38,6 +40,7 @@ extension CAD {
             case let .circle(c, _): return [c]
             case let .arc(c, s, e, _): return [c, s, e]
             case let .spline(fit, _): return fit
+            case .text(let t): return [t.position]
             case .raw: return []
             }
         }
@@ -105,12 +108,17 @@ extension CAD {
                     }
                 }
 
+            case .text(let text):
+                _ = try Self.need(text.position, "insertion", position)
+                try text.validate()
+
             case .raw:
                 break
             }
         }
 
-        /// The curve as pure geometry, or nil when a point is missing or the curve is raw.
+        /// The curve as pure geometry, or nil when a point is missing or the curve is raw. Text is not a curve:
+        /// it is nil here, and `Document.textLayout(of:)` gives its strokes and box.
         public func primitive(position: (ID) -> SIMD2<Double>?) -> Primitive? {
             switch self {
             case .point(let id):
@@ -144,7 +152,7 @@ extension CAD {
                     positions.append(p)
                 }
                 return Primitive.spline(Spline(fitPoints: positions, isClosed: isClosed))
-            case .raw:
+            case .text, .raw:
                 return nil
             }
         }

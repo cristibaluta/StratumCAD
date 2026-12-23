@@ -477,7 +477,7 @@ extension CAD {
                 let entity = space.entities[id]!
                 var variables: [SolverVariable] = []
                 switch entity.curve {
-                case .raw:
+                case .raw, .text:
                     continue
                 case .circle:
                     variables.append(.radius(id))

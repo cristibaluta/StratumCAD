@@ -621,6 +621,8 @@ final class Workspace: ObservableObject {
         let snapshot = await session.snapshot()
         let batch = snapshot.renderBatch(pixelSize: Workspace.flattenPixelSize, origin: .zero)
         documentBatches = builder.gpuBatches(from: batch)
+            + builder.gpuBatches(from: snapshot.dimensionBatch(style: .drafting,
+                                                               pixelSize: Workspace.flattenPixelSize))
         canUndo = await session.canUndo
         canRedo = await session.canRedo
 
@@ -1719,12 +1721,16 @@ final class Workspace: ObservableObject {
                     previewBatches = []
                     continue
                 }
-                let result = await session.preview(command, pixelSize: Workspace.flattenPixelSize)
+                let result = await session.preview(command,
+                                                   pixelSize: Workspace.flattenPixelSize,
+                                                   dimensionStyle: .drafting)
                 guard token == generation else {
                     continue
                 }
+                // The shape in orange, with its live dimensions (step 10.3) as Fusion 360 shows them.
                 previewBatches = result.succeeded
                     ? builder.gpuBatches(from: result.batch, color: Demo.previewColor)
+                        + builder.gpuBatches(from: result.liveDimensionBatch)
                     : []
             }
             previewRunning = false

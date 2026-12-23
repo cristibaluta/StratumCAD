@@ -258,12 +258,14 @@ enum DocumentDecoder {
         let libraryVersion: String = try root.optional("libraryVersion", readString) ?? "unknown"
         let appVersion: String? = try root.optional("appVersion", readString)
         let currentLayer: CAD.ID? = try root.optional("currentLayer", readID)
+        let currentTextStyle: CAD.ID? = try root.optional("currentTextStyle", readID)
         let header = CAD.Header(schemaVersion: version,
                                 units: units,
                                 tolerances: tolerances,
                                 appVersion: appVersion,
                                 libraryVersion: libraryVersion,
-                                currentLayer: currentLayer)
+                                currentLayer: currentLayer,
+                                currentTextStyle: currentTextStyle)
 
         // tables
         var layers: [CAD.ID: CAD.Layer] = [:]
@@ -311,6 +313,25 @@ enum DocumentDecoder {
             let extra = try o.remaining()
             if !extra.isEmpty {
                 unknown.records["linetypes/\(id)"] = extra
+            }
+        }
+        var textStyles: [CAD.ID: CAD.TextStyle] = [:]
+        for (i, node) in try tables.array("textStyles").enumerated() {
+            var o = try ObjectReader(node, path: "tables.textStyles[\(i)]")
+            let id: CAD.ID = try o.required("id", readID)
+            maxID = Swift.max(maxID, id)
+            guard textStyles[id] == nil, layers[id] == nil, linetypes[id] == nil else {
+                throw CAD.JSONError(.invalidValue, "duplicate ID \(id)", path: o.path)
+            }
+            let name: String = try o.required("name", readString)
+            textStyles[id] = CAD.TextStyle(name: name,
+                                           font: try o.optional("font", readString) ?? CAD.StrokeFont.simplex.name,
+                                           height: try o.optional("height", readDouble) ?? 0,
+                                           widthFactor: try o.optional("widthFactor", readDouble) ?? 1,
+                                           obliqueAngle: try o.optional("oblique", readDouble) ?? 0)
+            let extra = try o.remaining()
+            if !extra.isEmpty {
+                unknown.records["textStyles/\(id)"] = extra
             }
         }
         let tablesExtra = try tables.remaining()
@@ -386,6 +407,29 @@ enum DocumentDecoder {
                 // A spline record from another program has no "fit" list: it falls through to a raw record.
                 curve = .spline(fit: try o.required("fit", readIDList),
                                 isClosed: try o.optional("closed", readBool) ?? false)
+            case "text" where o.members.contains(where: { $0.key == "position" }),
+                 "mtext" where o.members.contains(where: { $0.key == "position" }):
+                // Text from another program, without our "position", falls through to a raw record.
+                let multiline = type == "mtext"
+                let justifyText: String? = try o.optional("justify", readString)
+                var justification: CAD.TextJustification? = nil
+                if let justifyText {
+                    guard let j = CAD.TextJustification(rawValue: justifyText) else {
+                        throw CAD.JSONError(.invalidValue,
+                                            "justify must be one of TL, TC, TR, ML, MC, MR, BL, BC, BR",
+                                            path: o.child("justify"))
+                    }
+                    justification = j
+                }
+                curve = .text(CAD.Text(position: try o.required("position", readID),
+                                       content: try o.required("content", readString),
+                                       height: try o.required("height", readDouble),
+                                       rotation: try o.optional("rotation", readDouble) ?? 0,
+                                       style: try o.optional("style", readID),
+                                       justification: justification,
+                                       isMultiline: multiline,
+                                       boxWidth: multiline ? (try o.optional("width", readDouble) ?? 0) : 0,
+                                       lineSpacing: multiline ? (try o.optional("lineSpacing", readDouble) ?? 1) : 1))
             default:
                 isRaw = true
                 curve = .raw(CAD.RawRecord(type: type))      // data is filled in below, after the common keys
@@ -491,7 +535,7 @@ enum DocumentDecoder {
 
         let document = CAD.Document(
             header: header,
-            tables: CAD.Tables(layerZeroID: zero, layers: layers, linetypes: linetypes),
+            tables: CAD.Tables(layerZeroID: zero, layers: layers, linetypes: linetypes, textStyles: textStyles),
             parameters: parameters,
             modelSpace: CAD.ModelSpace(points: points, entities: entities, paths: paths, constraints: constraints),
             extensions: extensions,

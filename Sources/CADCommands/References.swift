@@ -64,6 +64,7 @@ public enum ReferenceResolver {
         case let (.spline(fit, isClosed), .end) where !isClosed && fit.last != nil: return try existing(fit[fit.count - 1])
         case (.spline, .mid): return try computed(0.5)
         case let (.point(p), _): return try existing(p)
+        case let (.text(t), .start): return try existing(t.position)
         default:
             throw fail("#\(ref.id) has no .\(part.rawValue) point")
         }

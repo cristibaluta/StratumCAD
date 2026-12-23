@@ -58,6 +58,12 @@ public struct PreviewResult: Sendable {
     /// The constraints inference would add (step 9.5), with the IDs they would get, so the app can show
     /// them while the command is being entered.
     public var inferred: [InferredItem] = []
+    /// The sizes of the shape being drawn (step 10.3): the length and angle of a line, the width and height of
+    /// a rectangle, the radius or diameter of a circle, ... measured on what the command would make, so the app
+    /// shows them next to the rubber band as Fusion 360 does. Empty for commands that draw nothing.
+    public var liveDimensions: [CAD.LiveDimension] = []
+    /// `liveDimensions` as a render batch: `dimensions` runs (with their `role`) and filled arrow `triangles`.
+    public var liveDimensionBatch: CAD.RenderBatch = CAD.RenderBatch()
 }
 
 /// The single entry point of the library (spec "Single API"): one complete AutoCAD-style command in,
@@ -348,9 +354,11 @@ public actor CADSession {
     /// While the user moves the mouse, the app calls it with the cursor point as the last argument.
     /// The geometry and IDs are the same as `execute` would then produce.
     /// `pixelSize` (model units per pixel) and `origin` are passed on to the render batch in the result.
+    /// `dimensionStyle` lays out the live dimensions (see `PreviewResult.liveDimensions`).
     public func preview(_ input: String,
                         pixelSize: Double = 1,
-                        origin: SIMD2<Double> = .zero) async -> PreviewResult {
+                        origin: SIMD2<Double> = .zero,
+                        dimensionStyle: CAD.DimensionStyle = .standard) async -> PreviewResult {
         let current = await store.snapshot().document
         let units = current.header.units
         let parameters = commandParameters(for: current)
@@ -386,13 +394,21 @@ public actor CADSession {
             if let line = InferenceStep.message(dry.value.1) {
                 messages.append(line)
             }
+            let context = CAD.LiveDimensionContext(style: dimensionStyle, pixelSize: pixelSize, units: units)
+            let live = LiveDimensions.of(command, invocation, output: dry.value.0, in: document, context: context)
+            var liveBatch = CAD.RenderBatch(origin: origin, pixelSize: pixelSize)
+            for dimension in live {
+                liveBatch.append(dimension.graphic, role: dimension.role)
+            }
             return PreviewResult(succeeded: true,
                                  shapes: shapes,
                                  batch: batch,
                                  removedEntities: dry.changes.removedEntityIDs,
                                  changes: dry.changes,
                                  messages: messages.map { CommandMessage(.info, $0) },
-                                 inferred: dry.value.1)
+                                 inferred: dry.value.1,
+                                 liveDimensions: live,
+                                 liveDimensionBatch: liveBatch)
         } catch {
             return PreviewResult(succeeded: false,
                                  shapes: [],

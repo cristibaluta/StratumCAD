@@ -144,6 +144,38 @@ extension CAD.Document {
                 }
             }
         }
+        // Text is chosen by the box around its lines: a window takes it when the whole box is inside, crossing
+        // when the box is inside or one of its sides touches the rectangle.
+        for (id, entity) in modelSpace.entities {
+            guard case .text(let text) = entity.curve,
+                  entity.isVisible,
+                  let layer = tables.layers[entity.layer],
+                  !layer.isHidden,
+                  !layer.isFrozen,
+                  let layout = textLayout(text) else {
+                continue
+            }
+            let corners = layout.corners
+            let allInside = corners.allSatisfy { area.contains($0, tolerance: tolerance) }
+            switch mode {
+            case .window:
+                if allInside {
+                    found.append(id)
+                }
+            case .crossing:
+                var touched = allInside
+                for i in 0..<4 where !touched {
+                    touched = Self.segmentTouches(corners[i], corners[(i + 1) % 4], area: area, tolerance: tolerance)
+                }
+                // A rectangle drawn inside the text's box touches it too.
+                if !touched && layout.boxContains(area.min) {
+                    touched = true
+                }
+                if touched {
+                    found.append(id)
+                }
+            }
+        }
         return found.sorted()
     }
 

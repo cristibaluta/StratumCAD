@@ -76,7 +76,7 @@ await session.execute("U")                // reverts it
 - **No other way to write.** There is no public function that edits the document directly.
 - **Transcripts.** A list of complete commands fully describes a session. Replaying it on an empty document must give the same document every time, which is how most tests are written.
 
-What the app handles: prompts, Enter and Space to repeat the last command, Escape, autocomplete, command history, clickable options, dynamic input near the cursor, and rubber-banding with `preview`.
+What the app handles: prompts, Enter and Space to repeat the last command, Escape, autocomplete, command history, clickable options, dynamic input near the cursor, and rubber-banding with `preview`, which also gives the live dimensions to show and type into (step 10.3).
 
 ## Data model
 
@@ -125,7 +125,8 @@ public enum CAD {
         case circle(center: ID, radius: Double)
         case arc(center: ID, start: ID, end: ID, ccw: Bool)
         case spline(fit: [ID], isClosed: Bool)   // smooth curve through its fit points
-        // modeled now, drawn later: ellipse, text, hatch, dimension, insert
+        case text(Text)                          // TEXT and MTEXT (step 10.2)
+        // modeled now, drawn later: ellipse, hatch, insert
         case raw(RawRecord)          // anything not understood, kept for round trip
     }
 
@@ -273,10 +274,10 @@ Selection, snapping and hit testing are part of the library, because they decide
 
 | Group | Commands (alias) |
 | --- | --- |
-| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO) |
+| Draw | LINE (L), PLINE (PL), CIRCLE (C), ARC (A), RECTANG (REC), POLYGON (POL), SLOT, GEAR (SPUR), SPLINE (SPL), POINT (PO), TEXT (DT), MTEXT (T, MT) |
 | Modify | MOVE (M), COPY (CO), ROTATE (RO), SCALE (SC), MIRROR (MI), ARRAY (AR), OFFSET (O), TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), ERASE (E) |
 | Parametric | GEOMCONSTRAINT (GC), DIMCONSTRAINT (DCON), DIM, PARAMETERS (PAR), DRAG (DR), CONSTRUCTION, PARAM, PARAMDEL |
-| General | UNDO (U), REDO, INFER, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), CHPROP, IMPORT, EXPORT |
+| General | UNDO (U), REDO, INFER, ZOOM (Z), PAN (P), DIST (DI), LAYER (LA), LINETYPE (LT), STYLE (ST), CHPROP, IMPORT, EXPORT |
 
 PL contours are stored as separate lines and arcs sharing endpoints, with a path record that keeps them together.
 
@@ -337,7 +338,7 @@ Tool radius and kerf compensation belong to CAM. The CAD OFFSET command is for d
 
 All tolerances are named and set in one place, and stored in the document header. Proposed starting values are 0.001 mm for joining points and 0.01 mm for curve approximation, to be checked against machine accuracy.
 
-Text for engraving needs font outlines; where they come from is decided in the annotation phase.
+Text for engraving uses the built-in single-stroke font (step 10.1), so each glyph is cut as open strokes.
 
 ## Implementation steps
 
@@ -1015,9 +1016,71 @@ The demo has a Dragging group: Shared Point, Sized Rectangle Moves, Rectangle St
 
 | Step | Delivers |
 | --- | --- |
-| 10.1 | Text styles and a decision on where font outlines come from |
-| 10.2 | TEXT (single line), then MTEXT |
-| 10.3 | Dimension annotations (linear, aligned, radius, diameter, angle), linked to driving dimensions where they exist |
+| 10.1 🟡 | Text styles and a decision on where font outlines come from |
+| 10.2 🟡 | TEXT (single line), then MTEXT |
+| 10.3 🟡 | Dimension annotations (linear, aligned, radius, diameter, angle), linked to driving dimensions where they exist; live dimensions while a shape is drawn |
+
+Phase 10 is implemented, with its tests written and run (`AnnotationTests`). It is not yet used by Stratum CNC's 2D CAD, which still draws its own dimension labels (🟡).
+
+Step 10.1. **Fonts.** The library has its own single-stroke font, `CAD.StrokeFont.simplex`, defined as data in `CADGeometry`: every glyph is a few open polylines, so text is drawn with the same lines as the drawing, is the same on every platform (Linux included, no font files, no UI framework), and engraves in one pass of a V-bit, which is what a CNC router does with text. It covers ASCII, °, ±, ×, µ and the diameter sign; any other character is drawn as a box, so it is seen and not lost. Outline (TrueType) fonts are not in version 1: they would come from the app through a provider protocol, since reading them needs CoreText or FreeType, and their outlines would be closed loops for pocketing. A style names its font, and a font the library does not know (from a newer file) is kept and drawn with simplex.
+
+**Styles** are a table, as in DWG: `CAD.TextStyle` has a name, the font, a fixed height (0: each text gives its own), a width factor and an oblique angle. Text without a style uses the built-in `Standard`, which is not stored, so drawings without text styles keep the same file. `Header.currentTextStyle` is the style new text uses.
+
+```text
+STYLE NEW label HEIGHT 5 WIDTH 0.8 OBLIQUE 12     (alias ST; FONT simplex is the default)
+STYLE EDIT label HEIGHT 0
+STYLE SET label                                  new text uses it; STYLE SET STANDARD goes back
+STYLE RENAME label labels
+STYLE DELETE labels                              refused while text uses it or it is current
+```
+
+Step 10.2. Text is the curve `Curve.text(CAD.Text)`: an insertion point (a model point, shared when given as a reference), the content as typed, the height of capitals, the rotation in radians, the style, the justification (`TL` ... `BR`, where bottom is the baseline of the last line) and, for MTEXT, the wrap width and a line spacing factor. The control codes `%%d` (°), `%%p` (±), `%%c` (Ø) and `%%%` are replaced when the text is laid out, and `\P` starts a new line in MTEXT.
+
+```text
+TEXT 10,20 5 "Hello world"        insertion point, height, text (aliases DT, DTEXT)
+TEXT 10,20 5 30 Slot              rotated 30 degrees; the text is always the last argument
+TEXT J MC S label 0,0 "%%c8 H7"   justification and style come before the point
+MTEXT 0,50 W 80 H 3.5 J TL R 0 S label LS 1.5 "First line\PSecond line"   (aliases T, MT)
+```
+
+- **Arguments.** The numbers between the point and the text of TEXT are the height and then the rotation, so `TEXT 0,0 5 42` writes "42". Without a height, the style's fixed height or 2.5 mm is used; with a fixed height, a single number is the rotation. MTEXT options come after the point, each once, in any order. Text with spaces goes in quotes; a quote cannot be written inside text yet.
+- **Layout.** MTEXT wraps between words to stay within W (0 does not wrap); a word longer than W gets a line of its own. `CAD.TextLayout` (`document.textLayout(of:)`) gives the strokes in model coordinates and the turned box around the lines. The render batch draws each text as one run of lines.
+- **Editing.** Text is picked anywhere in its box and selected by its box (window: the whole box; crossing: the box touches the rectangle). MOVE, COPY, ARRAY, ROTATE (the text turns), SCALE (height and width grow), MIRROR (the insertion point is mirrored and the text still reads from left to right, as AutoCAD's MIRRTEXT 0) and ERASE work on text, and `#12.start` names its insertion point. OFFSET, TRIM, EXTEND, FILLET, CHAMFER, constraints and snaps do not use text; the solver leaves it out of the degrees of freedom.
+- **File.** `{"type": "text" | "mtext", "position", "content", "height", "rotation", "justify", "style"?, "width", "lineSpacing"?}`; text styles as `tables.textStyles` (written only when there are any) and `currentTextStyle` at the top.
+
+Step 10.3. **Annotations.** `CAD.DimensionLayout` lays out a dimension from the geometry it measures (`CAD.DimensionMeasurement`: aligned, horizontal, vertical, radius, diameter, angle, direction) and its label position: extension lines that start a gap away from the geometry and end a little past the dimension line, the dimension line with filled arrows (outside when there is no room), the text above the line reading from left to right or upwards (horizontal for radius, diameter and angle), and for an angle an arc in the quarter the label is in. A label closer to what it measures than two text heights is moved out, so the labels that DIMCONSTRAINT, inference and the modify commands place on the geometry still read. `CAD.DimensionStyle` belongs to the app and is not stored: `.standard` has sizes fixed on screen (text 11 pixels, as Fusion 360 sketches), `.drafting` has ISO sizes in mm. Values are shown in the drawing unit with up to two decimals, `R` before a radius, `Ø` before a diameter, and driven dimensions in parentheses.
+
+```swift
+let graphics = snapshot.dimensionGraphics(style: .standard, pixelSize: pixelSize)   // [CAD.DimensionGraphic]
+let batch = snapshot.dimensionBatch(style: .standard, pixelSize: pixelSize, origin: origin)
+// batch.dimensions: one run per dimension (constraint ID, kind, driving or driven), lines in `indices`,
+// filled arrowheads in `triangles`. Entity runs are empty: the drawing comes from renderBatch as before.
+let id = snapshot.pickDimension(at: cursor, pixelSize: pixelSize)   // the label or a line under the cursor
+```
+
+Every dimension constraint is drawn, driving and driven alike, unless what it refers to is hidden. `DIM` adds the annotation:
+
+```text
+DIM #4                        a line: its length; a circle: its diameter; an arc: its radius
+DIM #4 #7                     two lines: the angle; two points or a point and a line: the distance
+DIM L #4 AT 50,-15            linear: horizontal or vertical, chosen by where the label is (H and V force it)
+DIM A #4 / DIM R #9 / DIM D #9 / DIM AN #4 #7
+```
+
+**Linked.** When a dimension of the same kind already measures the same objects (a driving dimension made with DIMCONSTRAINT or inferred by REC, or an earlier DIM), DIM uses it and only moves its label when `AT` is given, so there is never a second, conflicting size. Otherwise it adds a driven dimension, which follows the geometry and never moves it (`DCON EDIT #n 120 DRIVING` makes it drive). One command is one undo step.
+
+**Live dimensions.** While a shape is being drawn, `preview` also returns its sizes, as Fusion 360 shows them next to the rubber band: `PreviewResult.liveDimensions` (`CAD.LiveDimension`: a role, the kind, the value, the value as it would be typed, and its graphic) and `liveDimensionBatch`, laid out with `preview(_:pixelSize:origin:dimensionStyle:)`. They are measured on the document the preview made, so they are the sizes `execute` gives.
+
+| Command | Live dimensions (role) |
+| --- | --- |
+| LINE, PLINE | the segment being drawn: length and angle from +X (`length`, `angle`), or the radius of an arc segment |
+| CIRCLE | radius, or diameter with `D` (`radius`, `diameter`) |
+| ARC | radius and included angle (`radius`, `sweep`) |
+| RECTANG | width and height (`width`, `height`) |
+| POLYGON | radius to the first corner, or to the middle of the first side with `C` (`radius`) |
+| SLOT | center to center and width (`length`, `width`) |
+
+The role tells the app which value the user can type to fix that size, and the app builds the command text from it, as for every tool: a typed length and angle become `@length<angle`, a width and height `REC p D w h`, a radius or diameter `CIRCLE p r` or `CIRCLE p D d`. A typed value then shows in the preview like any other, and with inference on it becomes a driving dimension (step 9.5). The demo draws the dimensions of the drawing in amber (driven ones grey) and the live dimensions of its drawing tools.
 
 ### Phase 11. DXF
 

@@ -92,6 +92,8 @@ struct TrimCommand: CADCommand {
             throw CommandError("#\(id) is a point, which has nothing to trim", range: range)
         case .spline:
             throw CommandError("TRIM does not trim splines yet: crossings with a spline are not covered", range: range)
+        case .text:
+            throw CommandError("#\(id) is text, which has nothing to trim", range: range)
         case .raw:
             throw CommandError("#\(id) is a record the library does not understand, so TRIM cannot use it",
                                range: range)

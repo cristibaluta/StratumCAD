@@ -11,6 +11,8 @@ struct PlaneTransform {
     var lengthFactor: Double = 1
     /// A mirror turns every arc the other way round, because the order of its start and end is kept.
     var reverses: Bool = false
+    /// How a direction stored as an angle (the rotation of a text) turns, in radians.
+    var turn: Double = 0
 
     static func translation(_ delta: SIMD2<Double>) -> PlaneTransform {
         PlaneTransform(point: { $0 + delta })
@@ -44,7 +46,7 @@ struct PlaneTransform {
         return PlaneTransform(point: { p in
             let v = p - center
             return center + SIMD2<Double>(c * v.x - s * v.y, s * v.x + c * v.y)
-        })
+        }, turn: degrees * Double.pi / 180)
     }
 
     /// A change of size by `factor` about `center`.
@@ -70,6 +72,15 @@ struct PlaneTransform {
             return .circle(center: center, radius: radius * lengthFactor)
         case let .arc(center, start, end, ccw):
             return reverses ? .arc(center: center, start: start, end: end, ccw: !ccw) : curve
+        case .text(var text):
+            // Text turns with a rotation and grows with a scale. A mirror moves its insertion point only, so it
+            // still reads from left to right (AutoCAD's MIRRTEXT 0).
+            text.height *= lengthFactor
+            text.boxWidth *= lengthFactor
+            if turn != 0 {
+                text.rotation = CAD.signedAngle(text.rotation + turn)
+            }
+            return .text(text)
         default:
             return curve
         }

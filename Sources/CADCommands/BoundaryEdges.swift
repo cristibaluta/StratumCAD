@@ -45,6 +45,8 @@ struct BoundaryEdges {
             case .spline:
                 throw CommandError("\(command) cannot use the spline #\(id) as a boundary edge: "
                                    + "intersections with a spline are not covered yet", range: range)
+            case .text:
+                throw CommandError("#\(id) is text, which cannot be a boundary edge", range: range)
             case .raw:
                 throw CommandError("#\(id) is a record the library does not understand, so \(command) cannot use it",
                                    range: range)

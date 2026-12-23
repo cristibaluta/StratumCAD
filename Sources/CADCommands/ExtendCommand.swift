@@ -91,6 +91,8 @@ struct ExtendCommand: CADCommand {
         case .spline:
             throw CommandError("EXTEND does not extend splines yet: crossings with a spline are not covered",
                                range: range)
+        case .text:
+            throw CommandError("#\(id) is text, which has nothing to extend", range: range)
         case .raw:
             throw CommandError("#\(id) is a record the library does not understand, so EXTEND cannot use it",
                                range: range)

@@ -59,6 +59,7 @@ extension CAD {
             var ids = IDAllocator(nextID: Swift.max(nextID, 1)) ?? IDAllocator()
             tables.layers.keys.forEach { ids.reserve($0) }
             tables.linetypes.keys.forEach { ids.reserve($0) }
+            tables.textStyles.keys.forEach { ids.reserve($0) }
             modelSpace.points.keys.forEach { ids.reserve($0) }
             modelSpace.entities.keys.forEach { ids.reserve($0) }
             modelSpace.paths.keys.forEach { ids.reserve($0) }
@@ -181,6 +182,7 @@ extension CAD {
             }
             tables.layers.keys.sorted().forEach { register($0, "layer") }
             tables.linetypes.keys.sorted().forEach { register($0, "linetype") }
+            tables.textStyles.keys.sorted().forEach { register($0, "text style") }
             modelSpace.points.keys.sorted().forEach { register($0, "point") }
             modelSpace.entities.keys.sorted().forEach { register($0, "entity") }
             modelSpace.paths.keys.sorted().forEach { register($0, "path") }
@@ -198,6 +200,20 @@ extension CAD {
                     issues.append(e)
                 } catch {
                 }
+            }
+            for id in tables.textStyles.keys.sorted() {
+                do {
+                    try tables.checkTextStyle(tables.textStyles[id]!, id: id)
+                } catch var e as ModelError {
+                    e.object = id
+                    issues.append(e)
+                } catch {
+                }
+            }
+            if let current = header.currentTextStyle, tables.textStyles[current] == nil {
+                issues.append(ModelError(.danglingReference,
+                                         "the current text style #\(current) does not exist",
+                                         object: current))
             }
             if let current = header.currentLayer, tables.layers[current] == nil {
                 issues.append(ModelError(.unknownLayer,
@@ -264,6 +280,9 @@ extension CAD {
                 try e.color.validate()
                 if let w = e.lineweight, !(w.isFinite && w >= 0) {
                     throw ModelError(.invalidValue, "lineweight \(w) must be zero or positive")
+                }
+                if case .text(let text) = e.curve, let style = text.style, tables.textStyles[style] == nil {
+                    throw ModelError(.danglingReference, "text style #\(style) does not exist")
                 }
                 try e.curve.validate(position: { self.modelSpace.points[$0]?.position },
                                      tolerances: header.tolerances)

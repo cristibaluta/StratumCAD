@@ -250,6 +250,8 @@ struct OffsetCommand: CADCommand {
             case .spline:
                 throw CommandError("OFFSET does not offset splines: the offset of a spline is not a spline",
                                    range: token?.range)
+            case .text:
+                throw CommandError("#\(id) is text, which has no offset", range: token?.range)
             case .raw:
                 throw CommandError("#\(id) is a record the library does not understand, so OFFSET cannot use it",
                                    range: token?.range)

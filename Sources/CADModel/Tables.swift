@@ -55,24 +55,68 @@ extension CAD {
         }
     }
 
-    /// Layers and linetypes (text styles, dimension styles and blocks follow in later phases).
-    /// Layer `0` always exists and cannot be removed.
+    /// Layers, linetypes and text styles (dimension styles and blocks follow in later phases).
+    /// Layer `0` always exists and cannot be removed. The standard text style is built in and not stored.
     public struct Tables: Sendable, Equatable {
         public let layerZeroID: ID
         public internal(set) var layers: [ID: Layer]
         public internal(set) var linetypes: [ID: Linetype]
+        public internal(set) var textStyles: [ID: TextStyle]
 
         /// Assembles tables from loaded records (used by file readers); `Document.validate()` checks them.
-        public init(layerZeroID: ID, layers: [ID: Layer], linetypes: [ID: Linetype]) {
+        public init(layerZeroID: ID,
+                    layers: [ID: Layer],
+                    linetypes: [ID: Linetype],
+                    textStyles: [ID: TextStyle] = [:]) {
             self.layerZeroID = layerZeroID
             self.layers = layers
             self.linetypes = linetypes
+            self.textStyles = textStyles
         }
 
         init(layerZeroID: ID) {
             self.layerZeroID = layerZeroID
             self.layers = [layerZeroID: Layer(name: "0")]
             self.linetypes = [:]
+            self.textStyles = [:]
+        }
+
+        public func textStyleID(named name: String) -> ID? {
+            let key = name.lowercased()
+            return textStyles.first { $0.value.name.lowercased() == key }?.key
+        }
+
+        /// Checks a text style that would be stored under `id`: its values, a unique name, and not the name of the
+        /// built-in standard style.
+        func checkTextStyle(_ style: TextStyle, id: ID) throws {
+            try Self.checkName(style.name)
+            guard style.name.lowercased() != TextStyle.standard.name.lowercased() else {
+                throw ModelError(.duplicateName, "\"\(TextStyle.standard.name)\" is the built-in text style", object: id)
+            }
+            if let other = textStyleID(named: style.name), other != id {
+                throw ModelError(.duplicateName, "text style \"\(style.name)\" already exists", object: id)
+            }
+            try style.validate()
+        }
+
+        mutating func addTextStyle(id: ID, _ style: TextStyle) throws {
+            try checkTextStyle(style, id: id)
+            textStyles[id] = style
+        }
+
+        mutating func setTextStyle(id: ID, _ style: TextStyle) throws {
+            guard textStyles[id] != nil else {
+                throw ModelError(.danglingReference, "text style #\(id) does not exist", object: id)
+            }
+            try checkTextStyle(style, id: id)
+            textStyles[id] = style
+        }
+
+        mutating func removeTextStyle(id: ID) throws {
+            guard textStyles[id] != nil else {
+                throw ModelError(.danglingReference, "text style #\(id) does not exist", object: id)
+            }
+            textStyles[id] = nil
         }
 
         public func layerID(named name: String) -> ID? {

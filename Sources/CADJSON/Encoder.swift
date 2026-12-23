@@ -117,6 +117,9 @@ enum DocumentEncoder {
         if let current = doc.header.currentLayer {
             root.add("currentLayer", id(current))
         }
+        if let current = doc.header.currentTextStyle {
+            root.add("currentTextStyle", id(current))
+        }
 
         var tables = Builder()
         tables.add("layers", .array(try doc.tables.layers.keys.sorted().map { key in
@@ -125,6 +128,11 @@ enum DocumentEncoder {
         tables.add("linetypes", .array(try doc.tables.linetypes.keys.sorted().map { key in
             try linetypeNode(key, doc.tables.linetypes[key]!, doc.unknown)
         }))
+        if !doc.tables.textStyles.isEmpty {
+            tables.add("textStyles", .array(try doc.tables.textStyles.keys.sorted().map { key in
+                try textStyleNode(key, doc.tables.textStyles[key]!, doc.unknown)
+            }))
+        }
         try tables.addExtras(doc.unknown.sections["tables"], "tables")
         root.add("tables", tables.node)
 
@@ -188,6 +196,19 @@ enum DocumentEncoder {
         return b.node
     }
 
+    static func textStyleNode(_ key: CAD.ID, _ t: CAD.TextStyle, _ unknown: CAD.UnknownData) throws -> JSONNode {
+        let ctx = "text style #\(key)"
+        var b = Builder()
+        b.add("id", id(key))
+        b.add("name", .string(t.name))
+        b.add("font", .string(t.font))
+        b.add("height", try num(t.height, ctx + " height"))
+        b.add("widthFactor", try num(t.widthFactor, ctx + " widthFactor"))
+        b.add("oblique", try num(t.obliqueAngle, ctx + " oblique"))
+        try b.addExtras(unknown.records["textStyles/\(key)"], ctx)
+        return b.node
+    }
+
     static func parameterNode(_ p: CAD.Parameter, _ unknown: CAD.UnknownData) throws -> JSONNode {
         var b = Builder()
         b.add("name", .string(p.name))
@@ -241,6 +262,22 @@ enum DocumentEncoder {
             b.add("type", .string("spline"))
             b.add("fit", ids(fit))
             b.add("closed", .bool(isClosed))
+        case .text(let t):
+            b.add("type", .string(t.isMultiline ? "mtext" : "text"))
+            b.add("position", id(t.position))
+            b.add("content", .string(t.content))
+            b.add("height", try num(t.height, ctx + " height"))
+            b.add("rotation", try num(t.rotation, ctx + " rotation"))
+            b.add("justify", .string(t.justification.rawValue))
+            if let style = t.style {
+                b.add("style", id(style))
+            }
+            if t.isMultiline {
+                b.add("width", try num(t.boxWidth, ctx + " width"))
+                if t.lineSpacing != 1 {
+                    b.add("lineSpacing", try num(t.lineSpacing, ctx + " lineSpacing"))
+                }
+            }
         case .raw(let r):
             b.add("type", .string(r.type))
             rawData = r.data

@@ -2,7 +2,7 @@ import CADGeometry
 
 extension CAD.Document {
     func isIDUsed(_ id: CAD.ID) -> Bool {
-        tables.layers[id] != nil || tables.linetypes[id] != nil
+        tables.layers[id] != nil || tables.linetypes[id] != nil || tables.textStyles[id] != nil
             || modelSpace.points[id] != nil || modelSpace.entities[id] != nil
             || modelSpace.paths[id] != nil || modelSpace.constraints[id] != nil
             || unknown.rawRecords["constraints/\(id)"] != nil
@@ -158,6 +158,28 @@ extension CAD.Document {
             try tables.removeLinetype(id: id)
             changes.recordRemoved(.linetype(id))
             return .addLinetype(id: id, old)
+
+        // MARK: text styles
+        case let .addTextStyle(id, style):
+            try requireFree(id)
+            try tables.addTextStyle(id: id, style)
+            ids.reserve(id)
+            changes.recordAdded(.textStyle(id))
+            return .removeTextStyle(id: id)
+        case let .removeTextStyle(id):
+            guard let old = tables.textStyles[id] else {
+                throw missing("text style", id)
+            }
+            try tables.removeTextStyle(id: id)
+            changes.recordRemoved(.textStyle(id))
+            return .addTextStyle(id: id, old)
+        case let .setTextStyle(id, style):
+            guard let old = tables.textStyles[id] else {
+                throw missing("text style", id)
+            }
+            try tables.setTextStyle(id: id, style)
+            changes.recordModified(.textStyle(id))
+            return .setTextStyle(id: id, old)
 
         // MARK: parameters
         case let .addParameter(p, at):

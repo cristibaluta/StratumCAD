@@ -273,6 +273,7 @@ class Demo {
         case .circle: return "circle"
         case .arc: return "arc"
         case .spline: return "spline"
+        case .text(let t): return t.isMultiline ? "multiline text" : "text"
         case .raw: return "raw record"
         }
     }
@@ -306,6 +307,21 @@ class Demo {
                 } else {
                     solid += segment
                 }
+                i += 2
+            }
+        }
+
+        // Dimension annotations (step 10.3): their lines, arrow outlines and text, in amber (driven ones grey).
+        for run in batch.dimensions {
+            let color = override ?? (run.isDriving ? SIMD4<Float>(0.95, 0.72, 0.3, 1) : SIMD4<Float>(0.6, 0.62, 0.66, 1))
+            var i = run.indexRange.lowerBound
+            while i + 1 < run.indexRange.upperBound {
+                let a = batch.vertices[Int(batch.indices[i])]
+                let b = batch.vertices[Int(batch.indices[i + 1])]
+                let pa = SIMD3<Float>(a.x, a.y, 0)
+                let pb = SIMD3<Float>(b.x, b.y, 0)
+                solid += [RenderVertex(position: pa, color: color, dist: 0),
+                          RenderVertex(position: pb, color: color, dist: simd_distance(pa, pb))]
                 i += 2
             }
         }

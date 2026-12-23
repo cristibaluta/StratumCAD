@@ -61,6 +61,9 @@ enum ConstraintTarget {
         case .spline:
             throw CommandError("#\(id) is a spline, which cannot be constrained yet; constrain its fit points (#\(id).start, #\(id).end)",
                                range: token.range)
+        case .text:
+            throw CommandError("#\(id) is text, which cannot be constrained; MOVE it, or constrain its insertion point #\(id).start",
+                               range: token.range)
         case .raw:
             throw CommandError("#\(id) is a record the library does not understand", range: token.range)
         }

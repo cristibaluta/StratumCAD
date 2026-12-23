@@ -25,19 +25,23 @@ extension CAD {
         public var libraryVersion: String
         /// The layer new objects are drawn on (AutoCAD's CLAYER). Nil means layer `0`.
         public var currentLayer: ID?
+        /// The text style new text uses (AutoCAD's TEXTSTYLE). Nil means the built-in standard style.
+        public var currentTextStyle: ID?
 
         public init(schemaVersion: Int = CAD.currentSchemaVersion,
                     units: LengthUnit = .millimetre,
                     tolerances: Tolerances = .standard,
                     appVersion: String? = nil,
                     libraryVersion: String = "0.1.0",
-                    currentLayer: ID? = nil) {
+                    currentLayer: ID? = nil,
+                    currentTextStyle: ID? = nil) {
             self.schemaVersion = schemaVersion
             self.units = units
             self.tolerances = tolerances
             self.appVersion = appVersion
             self.libraryVersion = libraryVersion
             self.currentLayer = currentLayer
+            self.currentTextStyle = currentTextStyle
         }
     }
 }

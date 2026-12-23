@@ -241,6 +241,8 @@ struct EquationSystem {
             return .round(roundOfArc(id, center: c, start: s, end: e))
         case .spline:
             return .other("#\(id) is a spline, which constraints cannot use yet (only its fit points)")
+        case .text:
+            return .other("#\(id) is text, which constraints cannot use (only its insertion point)")
         case .raw:
             return .other("#\(id) is a record the library does not understand")
         }

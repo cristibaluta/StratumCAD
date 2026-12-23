@@ -129,6 +129,9 @@ extension CAD.Curve {
             return .arc(center: transform(c), start: transform(s), end: transform(e), ccw: ccw)
         case let .spline(fit, isClosed):
             return .spline(fit: fit.map { transform($0) }, isClosed: isClosed)
+        case .text(var t):
+            t.position = transform(t.position)
+            return .text(t)
         case .raw:
             return self
         }
